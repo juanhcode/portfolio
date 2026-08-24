@@ -1,0 +1,6 @@
+name: 'k8s-gitops-template'
+description: 'Template de repositorio para implementar GitOps con ArgoCD en clusters Kubernetes de producción.'
+url: 'https://github.com/juanhoyos/k8s-gitops-template'
+language: 'YAML'
+stars: 89
+topics: ['kubernetes', 'argocd', 'gitops', 'devops']

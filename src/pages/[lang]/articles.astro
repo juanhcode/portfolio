@@ -1,0 +1,9 @@
+---
+import ArticlesView from '../../components/views/ArticlesView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<ArticlesView />

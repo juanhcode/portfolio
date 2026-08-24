@@ -1,0 +1,110 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PageHeader from '../ui/PageHeader.astro';
+import Footer from '../layout/Footer.astro';
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+const certifications = (await getCollection('certifications')).sort(
+  (a, b) => b.data.date.localeCompare(a.data.date)
+);
+
+const monthsByLang = {
+  es: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  de: ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'],
+} as const;
+const monthNames = monthsByLang[lang];
+
+const formatDate = (value: string) => {
+  const [year, month] = value.split('-');
+  if (month) {
+    const idx = Number(month) - 1;
+    return `${monthNames[idx] ?? month} ${year}`;
+  }
+  return year;
+};
+
+const counts = new Map<string, number>();
+for (const cert of certifications) {
+  counts.set(cert.data.category, (counts.get(cert.data.category) ?? 0) + 1);
+}
+const categories = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+---
+
+<BaseLayout title={`${t('certs.title')} | Juan Hoyos`} description={t('certs.meta.description')}>
+  <PageHeader title={t('certs.title')} subtitle={t('certs.subtitle')} />
+
+  <div id="cert-filters" class="flex flex-wrap gap-2 pb-8">
+    <button type="button" data-filter="all" class="cert-filter rounded-full border border-base-600 bg-base-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors">
+      {t('certs.all')} ({certifications.length})
+    </button>
+    {categories.map((cat) => (
+      <button type="button" data-filter={cat} class="cert-filter rounded-full border border-base-700 bg-base-800/50 px-3.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-base-600 hover:text-white">
+        {cat} ({counts.get(cat)})
+      </button>
+    ))}
+  </div>
+
+  <div id="cert-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 pb-12">
+    {certifications.map((cert) => (
+      <a
+        href={cert.data.credentialUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-category={cert.data.category}
+        class="cert-card group flex flex-col items-center rounded-xl border border-base-700 bg-base-800/50 p-4 text-center transition-all duration-200 hover:border-base-600 hover:bg-base-800 hover:-translate-y-1"
+      >
+        {cert.data.badgeImage ? (
+          <img
+            src={cert.data.badgeImage}
+            alt={cert.data.name}
+            loading="lazy"
+            decoding="async"
+            class="h-24 w-24 object-contain transition-transform duration-200 group-hover:scale-105 sm:h-28 sm:w-28"
+          />
+        ) : (
+          <div class="flex h-24 w-24 items-center justify-center rounded-xl bg-base-700 text-zinc-400 sm:h-28 sm:w-28">
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+          </div>
+        )}
+
+        <h3 class="mt-3 text-xs font-semibold leading-snug text-white line-clamp-2">{cert.data.name}</h3>
+        <p class="mt-1 text-[11px] font-mono text-zinc-500">{formatDate(cert.data.date)}</p>
+      </a>
+    ))}
+  </div>
+
+  <Footer />
+</BaseLayout>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.cert-filter');
+  const cards = document.querySelectorAll<HTMLElement>('.cert-card');
+
+  const activeClasses = ['border-base-600', 'bg-base-700', 'text-white'];
+  const idleClasses = ['border-base-700', 'bg-base-800/50', 'text-zinc-400'];
+
+  function setActive(target: HTMLButtonElement) {
+    buttons.forEach((btn) => {
+      const isActive = btn === target;
+      activeClasses.forEach((c) => btn.classList.toggle(c, isActive));
+      idleClasses.forEach((c) => btn.classList.toggle(c, !isActive));
+    });
+  }
+
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const filter = btn.dataset.filter;
+      setActive(btn);
+      cards.forEach((card) => {
+        const show = filter === 'all' || card.dataset.category === filter;
+        card.style.display = show ? '' : 'none';
+      });
+    });
+  });
+</script>

@@ -1,0 +1,9 @@
+---
+import CommunityView from '../../components/views/CommunityView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<CommunityView />

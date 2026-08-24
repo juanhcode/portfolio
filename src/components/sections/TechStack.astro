@@ -1,0 +1,36 @@
+---
+import SectionHeading from '../ui/SectionHeading.astro';
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+const categories = [
+  { name: t('tech.cat.languages'), items: ['Java', 'JavaScript', 'Python'] },
+  { name: t('tech.cat.backend'), items: ['Spring Boot', 'Node.js', 'Express.js', 'SQL', 'PostgreSQL', 'MySQL'] },
+  { name: t('tech.cat.cloud'), items: ['AWS', 'Google Cloud', 'Firebase', 'Serverless'] },
+  { name: t('tech.cat.devops'), items: ['Docker', 'Kubernetes', 'Terraform', 'Ansible', 'Jenkins', 'ArgoCD', 'GitHub Actions'] },
+  { name: t('tech.cat.observability'), items: ['Grafana', 'OpenTelemetry', 'Git', 'Bash'] },
+  { name: t('tech.cat.mobile'), items: ['Flutter', 'Scrum', 'Kanban'] },
+];
+---
+
+<section class="py-12">
+  <SectionHeading title={t('tech.heading')} subtitle={t('tech.subtitle')} />
+
+  <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    {categories.map((cat) => (
+      <div>
+        <h3 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{cat.name}</h3>
+        <div class="flex flex-wrap gap-2">
+          {cat.items.map((item) => (
+            <span class="inline-flex items-center rounded-md border border-base-700 bg-base-800/50 px-2.5 py-1 text-xs font-medium text-zinc-300">
+              {item}
+            </span>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+</section>

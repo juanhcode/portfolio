@@ -1,0 +1,19 @@
+---
+import { getCollection } from 'astro:content';
+import TalkDetailView from '../../../components/views/TalkDetailView.astro';
+
+export async function getStaticPaths() {
+  const talks = await getCollection('talks', ({ data }) => !data.draft);
+  const langs = ['en', 'de'];
+  return langs.flatMap((lang) =>
+    talks.map((talk) => ({
+      params: { lang, slug: talk.id },
+      props: { talk },
+    }))
+  );
+}
+
+const { talk } = Astro.props;
+---
+
+<TalkDetailView talk={talk} />

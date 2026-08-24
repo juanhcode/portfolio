@@ -1,0 +1,70 @@
+title:
+  es: 'AWS Cloud Essentials: conoce AWS y crea algo real en minutos'
+  en: 'AWS Cloud Essentials: get to know AWS and build something real in minutes'
+  de: 'AWS Cloud Essentials: Lerne AWS kennen und baue in Minuten etwas Echtes'
+event: 'AWS SBG Univalle'
+date: '2026-06-12'
+location: 'Univalle Cali'
+photosFolder: '2026-06-12-aws-cloud-essentials'
+summary:
+  es: 'Introducción práctica al ecosistema de AWS: conceptos fundamentales de la nube y cómo empezar a construir soluciones modernas con sus servicios.'
+  en: 'A practical introduction to the AWS ecosystem: cloud fundamentals and how to start building modern solutions with its services.'
+  de: 'Eine praktische Einführung in das AWS-Ökosystem: Cloud-Grundlagen und wie du mit seinen Services moderne Lösungen zu bauen beginnst.'
+body:
+  es: |
+    AWS es una de las plataformas de computación en la nube más utilizadas del mundo, permitiendo a empresas y desarrolladores crear aplicaciones escalables, seguras y altamente disponibles.
+
+    En esta sesión realizaremos una introducción práctica al ecosistema de AWS, explorando los conceptos fundamentales de la nube y cómo comenzar a construir soluciones modernas utilizando sus servicios.
+
+    ## ¿Qué aprenderás?
+
+    - ¿Qué es AWS y por qué es una de las plataformas cloud líderes del mercado?
+    - Conceptos básicos de computación en la nube.
+    - Principales servicios de AWS y sus casos de uso.
+    - Introducción al modelo Serverless.
+    - ¿Qué es AWS Lambda y cómo funciona?
+    - Beneficios de desarrollar aplicaciones sin administrar servidores.
+
+    Además, realizaremos una demostración práctica donde construiremos una solución básica utilizando AWS Lambda para que puedas ver el funcionamiento de Serverless en acción.
+
+    ## Requisitos
+
+    No se requieren conocimientos previos. Esta sesión está dirigida a estudiantes, principiantes y personas interesadas en dar sus primeros pasos en el mundo de AWS y la computación en la nube.
+  en: |
+    AWS is one of the most widely used cloud computing platforms in the world, allowing companies and developers to build scalable, secure and highly available applications.
+
+    In this session we'll do a practical introduction to the AWS ecosystem, exploring cloud fundamentals and how to start building modern solutions using its services.
+
+    ## What will you learn?
+
+    - What is AWS and why is it one of the market-leading cloud platforms?
+    - Cloud computing basics.
+    - Main AWS services and their use cases.
+    - Introduction to the Serverless model.
+    - What is AWS Lambda and how does it work?
+    - Benefits of building applications without managing servers.
+
+    We'll also run a hands-on demo where we build a basic solution using AWS Lambda so you can see Serverless in action.
+
+    ## Requirements
+
+    No prior knowledge required. This session is aimed at students, beginners and anyone interested in taking their first steps in AWS and cloud computing.
+  de: |
+    AWS ist eine der weltweit am häufigsten genutzten Cloud-Computing-Plattformen und ermöglicht Unternehmen und Entwicklern, skalierbare, sichere und hochverfügbare Anwendungen zu erstellen.
+
+    In dieser Session machen wir eine praktische Einführung in das AWS-Ökosystem, erkunden die Cloud-Grundlagen und wie du mit seinen Services moderne Lösungen zu bauen beginnst.
+
+    ## Was wirst du lernen?
+
+    - Was ist AWS und warum ist es eine der marktführenden Cloud-Plattformen?
+    - Grundlagen des Cloud Computing.
+    - Wichtigste AWS-Services und ihre Anwendungsfälle.
+    - Einführung in das Serverless-Modell.
+    - Was ist AWS Lambda und wie funktioniert es?
+    - Vorteile der Anwendungsentwicklung ohne Serververwaltung.
+
+    Außerdem führen wir eine praktische Demo durch, bei der wir mit AWS Lambda eine einfache Lösung bauen, damit du Serverless in Aktion sehen kannst.
+
+    ## Voraussetzungen
+
+    Keine Vorkenntnisse erforderlich. Diese Session richtet sich an Studierende, Anfänger und alle, die ihre ersten Schritte in AWS und Cloud Computing machen möchten.

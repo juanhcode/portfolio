@@ -1,0 +1,9 @@
+---
+import ProjectsView from '../../components/views/ProjectsView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<ProjectsView />

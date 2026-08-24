@@ -1,0 +1,74 @@
+---
+import SectionHeading from '../ui/SectionHeading.astro';
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+const present = t('exp.present');
+
+const experiences = [
+  {
+    company: 'ArkNova S.A.S.',
+    role: t('exp.arknova.role'),
+    period: `Jul 2024 — ${present}`,
+    location: t('exp.arknova.location'),
+    description: t('exp.arknova.desc'),
+    highlights: ['AWS & GCP', 'Serverless', 'CI/CD · GitHub Actions', 'Java', 'Flutter', 'Firebase'],
+  },
+  {
+    company: 'Accenture Colombia',
+    role: t('exp.accenture.role'),
+    period: 'Oct 2022 — Nov 2023',
+    location: t('exp.accenture.location'),
+    description: t('exp.accenture.desc'),
+    highlights: ['Java', 'Spring Boot', 'Microservices', 'Kubernetes', 'AWS EKS', 'Bash'],
+  },
+  {
+    company: 'Academia Geek (Bootcamp)',
+    role: t('exp.academiageek.role'),
+    period: 'Apr 2022 — Jun 2022',
+    location: t('exp.academiageek.location'),
+    description: t('exp.academiageek.desc'),
+    highlights: ['Node.js', 'Express.js', 'JavaScript', 'MySQL', 'SQL'],
+  },
+];
+---
+
+<section class="py-12">
+  <SectionHeading title={t('exp.heading')} subtitle={t('exp.subtitle')} />
+
+  <div class="relative">
+    <div class="absolute left-[7px] top-3 bottom-3 w-px bg-base-700 hidden sm:block"></div>
+
+    <div class="space-y-6 sm:pl-8">
+      {experiences.map((exp, i) => (
+        <div class="relative">
+          <div class:list={[
+            'absolute -left-8 top-2 hidden sm:flex h-3.5 w-3.5 items-center justify-center rounded-full border-2',
+            i === 0 ? 'border-zinc-300 bg-zinc-300' : 'border-base-600 bg-base-950',
+          ]}></div>
+
+          <div class="rounded-xl border border-base-700 bg-base-800/50 p-5">
+            <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 class="text-sm font-semibold text-white">{exp.role}</h3>
+                <p class="text-xs text-zinc-400">{exp.company}</p>
+                {exp.location && <p class="mt-0.5 text-[11px] text-zinc-500">{exp.location}</p>}
+              </div>
+              <span class="text-[11px] font-mono text-zinc-500">{exp.period}</span>
+            </div>
+
+            <p class="mt-3 text-xs leading-relaxed text-zinc-400">{exp.description}</p>
+
+            <div class="mt-3 flex flex-wrap gap-1.5">
+              {exp.highlights.map((h) => (
+                <span class="rounded-md bg-base-700 px-2 py-0.5 text-[11px] font-medium text-zinc-400">{h}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

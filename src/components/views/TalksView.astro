@@ -1,0 +1,70 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Card from '../ui/Card.astro';
+import PageHeader from '../ui/PageHeader.astro';
+import Footer from '../layout/Footer.astro';
+import { getLangFromUrl, localizedPath } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+import { field } from '../../i18n/content';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+const localeMap = { es: 'es-ES', en: 'en-US', de: 'de-DE' } as const;
+
+const talks = (await getCollection('talks', ({ data }) => !data.draft)).sort(
+  (a, b) => b.data.date.getTime() - a.data.date.getTime()
+);
+
+const formatDate = (date: Date) =>
+  new Intl.DateTimeFormat(localeMap[lang], { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+---
+
+<BaseLayout title={`${t('talks.title')} | Juan Hoyos`} description={t('talks.meta.description')}>
+  <PageHeader title={t('talks.title')} subtitle={t('talks.subtitle')} />
+
+  <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 pb-12">
+    {talks.map((talk) => (
+      <a href={localizedPath(`/talks/${talk.id}`, lang)} class="group block transition-transform duration-300 hover:-translate-y-1">
+        <Card class="flex h-full flex-col justify-between transition-all duration-300 group-hover:border-blue-500/40 group-hover:shadow-lg group-hover:shadow-blue-500/5">
+          <div>
+            <div class="mb-3">
+              <span class="inline-flex items-center gap-1.5 rounded-md bg-base-700 px-2.5 py-1 text-[11px] font-medium text-zinc-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                </svg>
+                {talk.data.event}
+              </span>
+            </div>
+
+            <h3 class="text-sm font-semibold text-white leading-snug transition-colors group-hover:text-blue-300">{field(talk.data.title, lang)}</h3>
+
+            {talk.data.summary && (
+              <p class="mt-3 text-xs text-zinc-400 leading-relaxed line-clamp-3">{field(talk.data.summary, lang)}</p>
+            )}
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-base-700">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-xs text-zinc-500 font-mono">{formatDate(talk.data.date)}</span>
+                {talk.data.location && (
+                  <span class="inline-flex items-center gap-1 truncate text-[11px] text-zinc-500">
+                    <svg class="flex-shrink-0" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                    <span class="truncate">{talk.data.location}</span>
+                  </span>
+                )}
+              </div>
+              <span class="inline-flex flex-shrink-0 items-center gap-1 text-[11px] font-medium text-zinc-500 transition-colors group-hover:text-blue-300">
+                {t('talks.view')}
+                <svg class="transition-transform duration-300 group-hover:translate-x-1" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </span>
+            </div>
+          </div>
+        </Card>
+      </a>
+    ))}
+  </div>
+
+  <Footer />
+</BaseLayout>

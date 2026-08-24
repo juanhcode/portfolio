@@ -1,0 +1,56 @@
+---
+import { getLangFromUrl, switchLangPath, langCodes, languages } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+interface Props {
+  variant?: 'sidebar' | 'mobile' | 'floating';
+}
+
+const { variant = 'sidebar' } = Astro.props;
+const current = getLangFromUrl(Astro.url);
+const t = useTranslations(current);
+
+const containerClass =
+  variant === 'floating'
+    ? 'rounded-lg border border-base-700 bg-base-900/80 p-1 shadow-lg backdrop-blur'
+    : variant === 'sidebar'
+      ? 'rounded-lg border border-base-700 bg-base-800/50 p-1'
+      : 'gap-0.5';
+---
+
+<div
+  class:list={['flex items-center gap-1', containerClass]}
+  role="group"
+  aria-label={t('lang.switch')}
+>
+  {langCodes.map((code) => {
+    const isActive = code === current;
+    return (
+      <a
+        href={switchLangPath(Astro.url, code)}
+        hreflang={code}
+        aria-label={languages[code]}
+        aria-current={isActive ? 'true' : undefined}
+        class:list={[
+          'flex-1 rounded-md px-2 py-1 text-center text-[11px] font-semibold uppercase transition-colors',
+          isActive
+            ? 'bg-base-700 text-white'
+            : 'text-zinc-500 hover:bg-base-800 hover:text-zinc-300',
+        ]}
+        data-lang-link
+      >
+        {code}
+      </a>
+    );
+  })}
+</div>
+
+<script is:inline>
+  document.querySelectorAll('[data-lang-link]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      try {
+        localStorage.setItem('lang-chosen', 'true');
+      } catch (e) {}
+    });
+  });
+</script>

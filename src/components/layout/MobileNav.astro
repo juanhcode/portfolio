@@ -1,0 +1,66 @@
+---
+import { getLangFromUrl, localizedPath } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+const navItems = [
+  { href: '/', label: t('nav.experience'), icon: 'briefcase' },
+  { href: '/projects', label: t('nav.projects'), icon: 'layers' },
+  { href: '/articles', label: t('nav.articles.short'), icon: 'file-text' },
+  { href: '/talks', label: t('nav.talks'), icon: 'mic' },
+  { href: '/certifications', label: t('nav.certifications.short'), icon: 'award' },
+  { href: '/contact', label: t('nav.contact'), icon: 'mail' },
+];
+
+const icons: Record<string, string> = {
+  briefcase: '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+  'file-text': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>',
+  mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+  award: '<circle cx="12" cy="8" r="6"/><path d="M8.21 13.89L7 23l5-3 5 3-1.21-9.12"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+};
+
+const currentPath = Astro.url.pathname;
+---
+
+<nav
+  class="fixed bottom-0 left-0 right-0 z-50 border-t border-base-700 bg-base-900/95 backdrop-blur-md lg:hidden"
+  aria-label={t('nav.aria.mobile')}
+>
+  <ul class="flex items-center justify-around px-2 py-2" role="list">
+    {navItems.map((item) => {
+      const href = localizedPath(item.href, lang);
+      const isActive = currentPath === href || (item.href !== '/' && currentPath.startsWith(href));
+      return (
+        <li>
+          <a
+            href={href}
+            class:list={[
+              'flex flex-col items-center gap-1 rounded-lg px-2.5 py-1.5 transition-colors',
+              isActive ? 'text-white' : 'text-zinc-500 hover:text-zinc-300',
+            ]}
+            aria-label={item.label}
+            aria-current={isActive ? 'page' : undefined}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              set:html={icons[item.icon]}
+            />
+            <span class="text-[10px] font-medium">{item.label}</span>
+          </a>
+        </li>
+      );
+    })}
+  </ul>
+</nav>

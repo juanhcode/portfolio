@@ -1,0 +1,6 @@
+name: 'aws-cdk-constructs'
+description: 'Biblioteca de AWS CDK constructs de alto nivel para patrones comunes de arquitectura serverless y contenedores.'
+url: 'https://github.com/juanhoyos/aws-cdk-constructs'
+language: 'TypeScript'
+stars: 54
+topics: ['aws-cdk', 'typescript', 'serverless', 'constructs']

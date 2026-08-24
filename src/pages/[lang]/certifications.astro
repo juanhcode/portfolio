@@ -1,0 +1,9 @@
+---
+import CertificationsView from '../../components/views/CertificationsView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<CertificationsView />

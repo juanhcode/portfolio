@@ -1,0 +1,21 @@
+---
+interface Props {
+  class?: string;
+  href?: string;
+}
+
+const { class: className = '', href } = Astro.props;
+const Tag = href ? 'a' : 'div';
+const linkProps = href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {};
+---
+
+<Tag
+  {...linkProps}
+  class:list={[
+    'block rounded-xl border border-base-700 bg-base-800/50 p-5 transition-all duration-200',
+    href && 'hover:border-base-600 hover:bg-base-800',
+    className,
+  ]}
+>
+  <slot />
+</Tag>

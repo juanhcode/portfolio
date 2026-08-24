@@ -1,0 +1,242 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Footer from '../layout/Footer.astro';
+import { getTalkPhotos } from '../../lib/talkPhotos';
+import { getLangFromUrl, localizedPath } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+import { field, renderTalkBody } from '../../i18n/content';
+
+interface Props {
+  talk: any;
+}
+
+const { talk } = Astro.props;
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+const localeMap = { es: 'es-ES', en: 'en-US', de: 'de-DE' } as const;
+
+const title = field(talk.data.title, lang);
+const summary = talk.data.summary ? field(talk.data.summary, lang) : '';
+const bodyHtml = talk.data.body ? renderTalkBody(field(talk.data.body, lang)) : '';
+
+const photosFolder = talk.data.photosFolder ?? talk.id;
+const photos = getTalkPhotos(photosFolder);
+
+const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+}).format(talk.data.date);
+---
+
+<BaseLayout title={`${title} | ${t('talks.title')}`} description={summary || title}>
+  <div class="pt-4 pb-2">
+    <a href={localizedPath('/talks', lang)} class="inline-flex items-center gap-1.5 text-sm text-zinc-500 transition-colors hover:text-white">
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+      </svg>
+      {t('talks.back')}
+    </a>
+  </div>
+
+  <article class="pb-12">
+    <header class="py-8">
+      <span class="inline-flex items-center gap-1.5 rounded-md bg-base-700 px-2.5 py-1 text-[11px] font-medium text-zinc-400">
+        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        </svg>
+        {talk.data.event}
+      </span>
+
+      <h1 class="mt-4 text-2xl font-semibold tracking-tight-classic text-white sm:text-3xl leading-snug">
+        {title}
+      </h1>
+
+      <div class="mt-5 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+        <div class="flex items-center gap-2 text-zinc-400">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span class="capitalize">{dateLabel}</span>
+        </div>
+        {talk.data.location && (
+          <div class="flex items-center gap-2 text-zinc-400">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <span>{talk.data.location}</span>
+          </div>
+        )}
+      </div>
+
+      {(talk.data.slidesUrl || talk.data.videoUrl) && (
+        <div class="mt-5 flex flex-wrap items-center gap-2">
+          {talk.data.slidesUrl && (
+            <a href={talk.data.slidesUrl} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-lg border border-base-700 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:border-base-600 hover:text-white">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              {t('talks.slides')}
+            </a>
+          )}
+          {talk.data.videoUrl && (
+            <a href={talk.data.videoUrl} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-lg border border-base-700 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:border-base-600 hover:text-white">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              {t('talks.video')}
+            </a>
+          )}
+        </div>
+      )}
+
+      <div class="mt-6 h-px w-16 bg-base-600"></div>
+    </header>
+
+    <section class="talk-prose max-w-none text-sm leading-relaxed text-zinc-300" set:html={bodyHtml} />
+
+    <section class="mt-12">
+      <h2 class="text-lg font-semibold text-white">{t('talks.gallery')}</h2>
+      <div class="mt-2 h-px w-12 bg-base-600"></div>
+
+      {photos.length > 0 ? (
+        <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {photos.map((src, i) => (
+            <button
+              type="button"
+              class="gallery-item group relative aspect-[4/3] overflow-hidden rounded-xl border border-base-700 bg-base-800/50 transition-all hover:border-base-600"
+              data-index={i}
+              data-src={src}
+              aria-label={`${t('talks.photo.zoom')} ${i + 1}`}
+            >
+              <img
+                src={src}
+                alt={`${t('talks.photo.alt')} ${i + 1} — ${title}`}
+                loading="lazy"
+                decoding="async"
+                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/30">
+                <svg class="opacity-0 transition-opacity group-hover:opacity-100" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p class="mt-6 rounded-xl border border-dashed border-base-700 bg-base-800/30 p-6 text-center text-xs text-zinc-500">
+          {t('talks.gallery.empty')}
+        </p>
+      )}
+    </section>
+  </article>
+
+  {photos.length > 0 && (
+    <div
+      id="lightbox"
+      class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('talks.gallery.aria')}
+    >
+      <button id="lb-close" type="button" class="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20" aria-label={t('talks.lightbox.close')}>
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+
+      <button id="lb-prev" type="button" class="absolute left-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20" aria-label={t('talks.lightbox.prev')}>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+
+      <figure class="flex max-h-full max-w-5xl flex-col items-center">
+        <img id="lb-image" src="" alt="" class="max-h-[80vh] w-auto rounded-lg object-contain" />
+        <figcaption id="lb-caption" class="mt-3 text-xs text-zinc-400"></figcaption>
+      </figure>
+
+      <button id="lb-next" type="button" class="absolute right-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20" aria-label={t('talks.lightbox.next')}>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  )}
+
+  <Footer />
+</BaseLayout>
+
+<script define:vars={{ photos, title, photoAlt: t('talks.photo.alt') }}>
+  (function () {
+    const lightbox = document.getElementById('lightbox');
+    if (!lightbox || !Array.isArray(photos) || photos.length === 0) return;
+
+    const image = document.getElementById('lb-image');
+    const caption = document.getElementById('lb-caption');
+    const btnClose = document.getElementById('lb-close');
+    const btnPrev = document.getElementById('lb-prev');
+    const btnNext = document.getElementById('lb-next');
+    const items = Array.from(document.querySelectorAll('.gallery-item'));
+
+    let current = 0;
+
+    function render() {
+      image.src = photos[current];
+      image.alt = `${photoAlt} ${current + 1} — ${title}`;
+      caption.textContent = `${current + 1} / ${photos.length}`;
+    }
+
+    function open(index) {
+      current = index;
+      render();
+      lightbox.classList.remove('hidden');
+      lightbox.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function close() {
+      lightbox.classList.add('hidden');
+      lightbox.classList.remove('flex');
+      document.body.style.overflow = '';
+    }
+
+    function next() {
+      current = (current + 1) % photos.length;
+      render();
+    }
+
+    function prev() {
+      current = (current - 1 + photos.length) % photos.length;
+      render();
+    }
+
+    items.forEach((item) => {
+      item.addEventListener('click', () => open(Number(item.dataset.index)));
+    });
+
+    btnClose.addEventListener('click', close);
+    btnNext.addEventListener('click', next);
+    btnPrev.addEventListener('click', prev);
+
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) close();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (lightbox.classList.contains('hidden')) return;
+      if (e.key === 'Escape') close();
+      if (e.key === 'ArrowRight') next();
+      if (e.key === 'ArrowLeft') prev();
+    });
+  })();
+</script>
+
+<style>
+  .talk-prose :global(h2) {
+    color: #fff;
+    font-size: 1rem;
+    font-weight: 600;
+    margin-top: 1.75rem;
+    margin-bottom: 0.5rem;
+  }
+  .talk-prose :global(p) {
+    margin-top: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .talk-prose :global(ul) {
+    list-style: disc;
+    padding-left: 1.25rem;
+    margin-top: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .talk-prose :global(li) {
+    margin-top: 0.25rem;
+  }
+</style>

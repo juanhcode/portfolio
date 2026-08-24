@@ -1,0 +1,14 @@
+---
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const currentYear = new Date().getFullYear();
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+---
+
+<footer class="mt-16 border-t border-base-700 py-8 text-center">
+  <p class="text-xs text-zinc-500">
+    &copy; {currentYear} Juan Hoyos. {t('footer.builtWith')}
+  </p>
+</footer>

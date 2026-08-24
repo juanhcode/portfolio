@@ -1,0 +1,32 @@
+---
+import SectionHeading from '../ui/SectionHeading.astro';
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+const languages = [
+  { name: t('langs.spanish'), level: t('langs.level.native'), percentage: 100 },
+  { name: t('langs.german'), level: t('langs.level.b2'), percentage: 65 },
+  { name: t('langs.english'), level: t('langs.level.a2'), percentage: 35 },
+];
+---
+
+<section class="py-12">
+  <SectionHeading title={t('langs.heading')} subtitle={t('langs.subtitle')} />
+
+  <div class="grid gap-4 sm:grid-cols-3">
+    {languages.map((lang) => (
+      <div class="rounded-xl border border-base-700 bg-base-800/50 p-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">{lang.name}</h3>
+          <span class="text-[11px] font-medium text-zinc-400">{lang.level}</span>
+        </div>
+        <div class="mt-3 h-1 w-full rounded-full bg-base-700">
+          <div class="h-1 rounded-full bg-zinc-400" style={`width: ${lang.percentage}%`}></div>
+        </div>
+      </div>
+    ))}
+  </div>
+</section>

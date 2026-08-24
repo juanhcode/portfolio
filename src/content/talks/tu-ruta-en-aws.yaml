@@ -1,0 +1,73 @@
+title:
+  es: 'Tu ruta en AWS: entiende las certificaciones y da tu primer paso con GitOps'
+  en: 'Your path in AWS: understand certifications and take your first step with GitOps'
+  de: 'Dein Weg in AWS: Zertifizierungen verstehen und der erste Schritt mit GitOps'
+event: 'AWS SBG Univalle'
+date: '2026-05-11'
+location: 'Univalle Tuluá'
+photosFolder: '2026-05-11-tu-ruta-en-aws'
+summary:
+  es: '¿Quieres empezar en el mundo del cloud pero no sabes por dónde comenzar? Aterrizamos lo esencial para dar tus primeros pasos en AWS, GitOps y las certificaciones.'
+  en: 'Do you want to get started in the cloud but don''t know where to begin? We cover the essentials to take your first steps in AWS, GitOps and certifications.'
+  de: 'Du möchtest in die Cloud einsteigen, weißt aber nicht, wo du anfangen sollst? Wir vermitteln die Grundlagen für deine ersten Schritte in AWS, GitOps und Zertifizierungen.'
+body:
+  es: |
+    ¿Te interesa empezar en el mundo del cloud pero no sabes por dónde comenzar?
+
+    Este espacio es para ti.
+
+    En esta sesión vamos a aterrizar lo realmente importante para dar tus primeros pasos en AWS sin enredos.
+
+    ## ¿Qué vas a ver?
+
+    - Una explicación clara de cómo funciona DevOps en la práctica.
+    - Qué es GitOps y por qué hoy es una de las formas más modernas de desplegar aplicaciones.
+    - Cómo empezar con las certificaciones de AWS sin perder tiempo ni dinero.
+
+    ## ¿Por qué deberías ir?
+
+    Porque no es teoría pesada. Vamos a hablar de:
+
+    - Cómo se usa esto en la vida real.
+    - Qué están pidiendo las empresas.
+    - Cómo puedes empezar desde cero.
+  en: |
+    Interested in getting started in the cloud but not sure where to begin?
+
+    This session is for you.
+
+    We'll break down what really matters to take your first steps in AWS without the hassle.
+
+    ## What will you see?
+
+    - A clear explanation of how DevOps works in practice.
+    - What GitOps is and why it's one of the most modern ways to deploy applications today.
+    - How to get started with AWS certifications without wasting time or money.
+
+    ## Why should you attend?
+
+    Because it's not heavy theory. We'll talk about:
+
+    - How this is used in real life.
+    - What companies are looking for.
+    - How you can start from scratch.
+  de: |
+    Du möchtest in die Cloud einsteigen, weißt aber nicht, wo du anfangen sollst?
+
+    Diese Session ist für dich.
+
+    Wir bringen auf den Punkt, was wirklich wichtig ist, um deine ersten Schritte in AWS ohne Komplikationen zu machen.
+
+    ## Was wirst du sehen?
+
+    - Eine klare Erklärung, wie DevOps in der Praxis funktioniert.
+    - Was GitOps ist und warum es heute eine der modernsten Arten ist, Anwendungen bereitzustellen.
+    - Wie du mit AWS-Zertifizierungen startest, ohne Zeit oder Geld zu verschwenden.
+
+    ## Warum solltest du teilnehmen?
+
+    Weil es keine schwere Theorie ist. Wir sprechen über:
+
+    - Wie das im echten Leben genutzt wird.
+    - Was Unternehmen suchen.
+    - Wie du bei null anfangen kannst.

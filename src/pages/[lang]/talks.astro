@@ -1,0 +1,9 @@
+---
+import TalksView from '../../components/views/TalksView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<TalksView />

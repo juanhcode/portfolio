@@ -1,0 +1,61 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Card from '../ui/Card.astro';
+import Tag from '../ui/Tag.astro';
+import PageHeader from '../ui/PageHeader.astro';
+import Footer from '../layout/Footer.astro';
+import { getLangFromUrl } from '../../i18n/config';
+import { useTranslations } from '../../i18n/ui';
+
+const lang = getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+
+const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+---
+
+<BaseLayout title={`${t('projects.title')} | Juan Hoyos`} description={t('projects.meta.description')}>
+  <PageHeader title={t('projects.title')} subtitle={t('projects.subtitle')} />
+
+  <div class="grid gap-6 sm:grid-cols-2 pb-12">
+    {projects.map((project) => (
+      <Card class="group">
+        {project.data.featured && (
+          <div class="mb-3 inline-flex items-center gap-1 rounded-md bg-base-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            {t('projects.featured')}
+          </div>
+        )}
+
+        <h3 class="text-base font-semibold text-white group-hover:text-zinc-300 transition-colors">
+          {project.data.title}
+        </h3>
+
+        <p class="mt-2 text-sm leading-relaxed text-zinc-400">{project.data.description}</p>
+
+        <div class="mt-4 flex flex-wrap gap-2">
+          {project.data.tags.map((tag: string) => <Tag label={tag} />)}
+        </div>
+
+        <div class="mt-4 flex items-center gap-3">
+          {project.data.repoUrl && (
+            <a href={project.data.repoUrl} target="_blank" rel="noopener noreferrer" aria-label={`${t('projects.code')} — ${project.data.title}`} class="flex items-center gap-1 text-xs text-zinc-500 transition-colors hover:text-white">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+              {t('projects.code')}
+            </a>
+          )}
+          {project.data.liveUrl && (
+            <a href={project.data.liveUrl} target="_blank" rel="noopener noreferrer" aria-label={`${t('projects.demo')} — ${project.data.title}`} class="flex items-center gap-1 text-xs text-zinc-500 transition-colors hover:text-white">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              {t('projects.demo')}
+            </a>
+          )}
+        </div>
+      </Card>
+    ))}
+  </div>
+
+  <Footer />
+</BaseLayout>

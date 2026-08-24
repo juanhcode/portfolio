@@ -1,0 +1,9 @@
+---
+import RepositoriesView from '../../components/views/RepositoriesView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<RepositoriesView />

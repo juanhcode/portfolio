@@ -1,0 +1,76 @@
+title:
+  es: 'Serverless: crea aplicaciones sin pensar en servidores'
+  en: 'Serverless: build applications without thinking about servers'
+  de: 'Serverless: Anwendungen erstellen, ohne an Server zu denken'
+event: 'AWS SBG Univalle'
+date: '2026-06-10'
+location: 'Univalle Tuluá'
+photosFolder: '2026-06-10-serverless-aplicaciones'
+summary:
+  es: '¿Te imaginas crear aplicaciones sin administrar servidores? Descubre cómo AWS impulsa el modelo serverless para crear soluciones escalables, seguras y disponibles.'
+  en: 'Can you imagine building applications without managing servers? Discover how AWS drives the serverless model to create scalable, secure and available solutions.'
+  de: 'Kannst du dir vorstellen, Anwendungen ohne Serververwaltung zu erstellen? Entdecke, wie AWS das Serverless-Modell vorantreibt, um skalierbare, sichere und verfügbare Lösungen zu schaffen.'
+body:
+  es: |
+    ¿Te imaginas crear aplicaciones sin tener que administrar servidores?
+
+    Serverless ha revolucionado la forma en que desarrollamos software en la nube, permitiendo crear aplicaciones escalables, seguras y altamente disponibles sin preocuparse por la infraestructura subyacente.
+
+    En esta sesión descubrirás cómo AWS está impulsando este modelo y por qué cada vez más empresas lo están adoptando para acelerar el desarrollo de sus soluciones.
+
+    ## ¿Qué aprenderás?
+
+    - Qué significa realmente Serverless.
+    - Cómo reducir la complejidad operativa de tus aplicaciones.
+    - Qué servicios de AWS forman parte del ecosistema serverless.
+    - Cómo funcionan las arquitecturas basadas en eventos.
+    - Casos de uso donde Serverless puede marcar la diferencia.
+    - Cómo empezar a construir soluciones modernas en la nube.
+
+    Además, realizaremos una demostración práctica para ver el poder de Serverless en acción.
+
+    ## Requisitos
+
+    No se requiere experiencia avanzada, solo conocimientos básicos de AWS o interés en el mundo cloud.
+  en: |
+    Can you imagine building applications without having to manage servers?
+
+    Serverless has revolutionized the way we develop software in the cloud, allowing us to build scalable, secure and highly available applications without worrying about the underlying infrastructure.
+
+    In this session you'll discover how AWS is driving this model and why more and more companies are adopting it to accelerate the development of their solutions.
+
+    ## What will you learn?
+
+    - What Serverless really means.
+    - How to reduce the operational complexity of your applications.
+    - Which AWS services are part of the serverless ecosystem.
+    - How event-driven architectures work.
+    - Use cases where Serverless can make a difference.
+    - How to start building modern cloud solutions.
+
+    We'll also run a hands-on demo to see the power of Serverless in action.
+
+    ## Requirements
+
+    No advanced experience required, just basic AWS knowledge or an interest in the cloud world.
+  de: |
+    Kannst du dir vorstellen, Anwendungen zu erstellen, ohne Server verwalten zu müssen?
+
+    Serverless hat die Art und Weise, wie wir Software in der Cloud entwickeln, revolutioniert und ermöglicht skalierbare, sichere und hochverfügbare Anwendungen, ohne sich um die zugrunde liegende Infrastruktur zu kümmern.
+
+    In dieser Session erfährst du, wie AWS dieses Modell vorantreibt und warum immer mehr Unternehmen es einsetzen, um die Entwicklung ihrer Lösungen zu beschleunigen.
+
+    ## Was wirst du lernen?
+
+    - Was Serverless wirklich bedeutet.
+    - Wie du die betriebliche Komplexität deiner Anwendungen reduzierst.
+    - Welche AWS-Services zum Serverless-Ökosystem gehören.
+    - Wie ereignisgesteuerte Architekturen funktionieren.
+    - Anwendungsfälle, in denen Serverless den Unterschied machen kann.
+    - Wie du anfängst, moderne Cloud-Lösungen zu bauen.
+
+    Außerdem führen wir eine praktische Demo durch, um die Kraft von Serverless in Aktion zu sehen.
+
+    ## Voraussetzungen
+
+    Keine fortgeschrittene Erfahrung erforderlich, nur AWS-Grundkenntnisse oder Interesse an der Cloud-Welt.

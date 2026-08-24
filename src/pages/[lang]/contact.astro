@@ -1,0 +1,9 @@
+---
+import ContactView from '../../components/views/ContactView.astro';
+
+export function getStaticPaths() {
+  return [{ params: { lang: 'en' } }, { params: { lang: 'de' } }];
+}
+---
+
+<ContactView />

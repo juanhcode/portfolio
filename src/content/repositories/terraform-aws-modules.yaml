@@ -1,0 +1,6 @@
+name: 'terraform-aws-modules'
+description: 'Colección de módulos Terraform reutilizables para provisionar infraestructura AWS siguiendo mejores prácticas.'
+url: 'https://github.com/juanhoyos/terraform-aws-modules'
+language: 'HCL'
+stars: 142
+topics: ['terraform', 'aws', 'iac', 'modules']

@@ -1,0 +1,6 @@
+name: 'event-processor'
+description: 'Framework liviano para procesamiento de eventos con Kafka Streams, incluyendo dead letter queues y retry policies.'
+url: 'https://github.com/juanhoyos/event-processor'
+language: 'Java'
+stars: 67
+topics: ['kafka', 'event-driven', 'java', 'streaming']
