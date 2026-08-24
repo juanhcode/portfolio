@@ -26,3 +26,15 @@ pnpm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Terraform
+infrastructure/.terraform/
+infrastructure/.terraform.lock.hcl
+infrastructure/*.tfstate
+infrastructure/*.tfstate.*
+infrastructure/*.tfstate.backup
+infrastructure/crash.log
+infrastructure/*.tfvars
+infrastructure/*.tfvars.json
+!infrastructure/*.tfvars.example
+infrastructure/.terraform.tfstate.lock.info

@@ -6,7 +6,12 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "deploy": "astro build && bash infrastructure/deploy.sh",
+    "infra:init": "terraform -chdir=infrastructure init",
+    "infra:plan": "terraform -chdir=infrastructure plan",
+    "infra:apply": "terraform -chdir=infrastructure apply",
+    "infra:destroy": "terraform -chdir=infrastructure destroy"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.10",

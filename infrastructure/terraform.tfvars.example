@@ -1,0 +1,14 @@
+# Copia este archivo a terraform.tfvars y ajusta los valores.
+# terraform.tfvars está en .gitignore y NO se sube al repositorio.
+
+# Perfil de AWS CLI configurado localmente (aws configure --profile <nombre>).
+aws_profile = "portfolio"
+
+# Región. us-east-1 recomendado (CloudFront gestiona ahí funciones y ACM).
+# aws_region = "us-east-1"
+
+# Nombre base del proyecto (prefijo de recursos y tags).
+# project_name = "juanhoyos-portfolio"
+
+# Clase de precio de CloudFront. PriceClass_100 es la más económica.
+# price_class = "PriceClass_100"
