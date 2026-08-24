@@ -209,26 +209,62 @@ Decisiones que podrían generar costo y por qué se incluyen:
 
 ---
 
-## Etapa 2 — Añadir el dominio `juanhoyos.tech` (pendiente)
+## Etapa 2 — Dominio personalizado `juanhoyos.tech`
 
-> **No implementado todavía**, por decisión del proyecto. Cuando el dominio esté
-> listo, estos son los pasos y la arquitectura ya está preparada para ellos.
+**DNS gestionado externamente en Namify** (no se usa Route 53). Terraform crea el
+certificado ACM y añade los dominios a CloudFront; los registros DNS se crean
+manualmente en Namify.
 
-1. **Certificado ACM** en `us-east-1` (CloudFront solo acepta certificados de esa
-   región) para `juanhoyos.tech` y `www.juanhoyos.tech`, validado por DNS.
-2. **Aliases en CloudFront**: añadir `aliases = ["juanhoyos.tech", "www.juanhoyos.tech"]`
-   a `aws_cloudfront_distribution.site`.
-3. **Reemplazar el bloque `viewer_certificate`** en `cloudfront.tf`:
-   ```hcl
-   viewer_certificate {
-     acm_certificate_arn      = aws_acm_certificate.site.arn
-     ssl_support_method       = "sni-only"
-     minimum_protocol_version = "TLSv1.2_2021"
-   }
-   ```
-4. **DNS**: crear registros (A/AAAA alias) apuntando a CloudFront. Si usas Route 53,
-   se añadiría una hosted zone y los alias records; si usas otro proveedor DNS,
-   se crea un CNAME/ALIAS hacia el dominio de CloudFront.
+### Estado actual
 
-No hace falta rehacer S3, OAC ni la distribución: solo se añaden el certificado,
-los aliases y el DNS. Avísame cuando tengas el dominio y lo implementamos.
+| Elemento | Estado |
+|---|---|
+| Certificado ACM (`juanhoyos.tech` + `www.juanhoyos.tech`, us-east-1, validado por DNS) | ✅ Implementado |
+| Aliases en CloudFront | ✅ Implementado |
+| `viewer_certificate` con ACM (TLS 1.2_2021, sni-only) | ✅ Implementado |
+| `www.juanhoyos.tech` (CNAME → CloudFront) | ✅ **Funciona con HTTPS** |
+| `juanhoyos.tech` (apex) | ⏳ **Pendiente** (ver abajo) |
+
+Sitio en producción: **https://www.juanhoyos.tech**
+
+### Cómo está configurado (Opción B — DNS en Namify)
+
+Activado con la variable `enable_custom_domain = true` (ver `variables.tf`).
+
+- `acm.tf`: certificado ACM + validación por DNS.
+- `cloudfront.tf`: `aliases` y `viewer_certificate` con el cert de ACM.
+- Registros creados manualmente en Namify:
+  - 2 CNAME de validación de ACM (ver output `acm_validation_records`).
+  - `www` → CNAME → dominio de CloudFront (ver output `dns_target_cloudfront`).
+
+### Pendiente: apex `juanhoyos.tech`
+
+El apex **no está resuelto todavía**, por limitaciones del DNS de Namify:
+
+- Namify **no permite** registros ALIAS/ANAME en la raíz (necesarios para apuntar
+  el apex a CloudFront, ya que el DNS clásico no admite CNAME en el apex).
+- El **Domain Forwarding** de Namify (para redirigir `juanhoyos.tech` → `www`)
+  estaba fallando al momento de configurar.
+
+Por decisión del proyecto, **no se cambian los nameservers** ni se migra el DNS a
+Route 53 por ahora. CloudFront ya está preparado para servir el apex (está en los
+`aliases` y el certificado lo cubre); solo falta la parte de DNS.
+
+Opciones para resolverlo más adelante (cualquiera funciona, sin tocar Terraform):
+
+1. **Domain Forwarding en Namify** (cuando funcione): redirigir
+   `juanhoyos.tech` → `https://www.juanhoyos.tech` (301).
+2. **Registro ALIAS/ANAME** en el apex → dominio de CloudFront, si Namify lo
+   habilita en el futuro.
+3. **Migrar el DNS a Route 53** (~$0.50/mes): cambiar los nameservers en Namify y
+   crear un registro ALIAS del apex a CloudFront. Es la solución más robusta para
+   el apex, pero implica cambiar los nameservers.
+
+No hace falta rehacer nada de la infraestructura para el apex: es puramente un
+registro DNS en el proveedor.
+
+### Desactivar el dominio personalizado (rollback)
+
+Si necesitaras volver a servir solo por `*.cloudfront.net`, aplica con
+`-var enable_custom_domain=false`. Eso quita los aliases y vuelve al certificado
+por defecto de CloudFront (el certificado ACM se conservaría hasta un destroy).

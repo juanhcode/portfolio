@@ -43,6 +43,10 @@ resource "aws_cloudfront_distribution" "site" {
   http_version        = "http2and3"
   is_ipv6_enabled     = true
 
+  # Dominios personalizados (Etapa 2). Solo se añaden si enable_custom_domain=true
+  # y el certificado ACM ya está validado (ISSUED).
+  aliases = var.enable_custom_domain ? concat([var.domain_name], var.subject_alternative_names) : []
+
   # -- Origen: el bucket S3 privado, accedido mediante OAC --
   origin {
     domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
@@ -89,15 +93,22 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   # -- Certificado / dominio --
-  # ETAPA 1 (actual): usamos el certificado y el dominio por defecto de CloudFront
-  # (*.cloudfront.net). No hay dominio personalizado ni ACM.
-  #
-  # ETAPA 2 (futuro): para juanhoyos.tech habrá que:
-  #   - añadir "aliases = [\"juanhoyos.tech\", \"www.juanhoyos.tech\"]"
-  #   - reemplazar este bloque por "acm_certificate_arn", "ssl_support_method" y
-  #     "minimum_protocol_version".
-  # La arquitectura ya está lista para ese cambio sin rehacer nada más.
-  viewer_certificate {
-    cloudfront_default_certificate = true
+  # Etapa 1: certificado por defecto de CloudFront (*.cloudfront.net).
+  # Etapa 2: certificado ACM del dominio personalizado (juanhoyos.tech + www).
+  # El bloque se elige según enable_custom_domain.
+  dynamic "viewer_certificate" {
+    for_each = var.enable_custom_domain ? [1] : []
+    content {
+      acm_certificate_arn      = aws_acm_certificate_validation.site[0].certificate_arn
+      ssl_support_method       = "sni-only"
+      minimum_protocol_version = "TLSv1.2_2021"
+    }
+  }
+
+  dynamic "viewer_certificate" {
+    for_each = var.enable_custom_domain ? [] : [1]
+    content {
+      cloudfront_default_certificate = true
+    }
   }
 }
