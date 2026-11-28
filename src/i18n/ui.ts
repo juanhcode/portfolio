@@ -26,6 +26,7 @@ export const ui = {
     'sidebar.footer': 'Cloud & AI',
     'sidebar.toggle': 'Mostrar u ocultar menú lateral',
     'lang.switch': 'Cambiar idioma',
+    'theme.toggle': 'Cambiar tema claro/oscuro',
 
     // Común
     'common.back': 'Volver',
@@ -176,6 +177,7 @@ export const ui = {
     'sidebar.footer': 'Cloud & AI',
     'sidebar.toggle': 'Show or hide sidebar',
     'lang.switch': 'Change language',
+    'theme.toggle': 'Toggle light/dark theme',
 
     'common.back': 'Back',
     'footer.builtWith': 'Built with Astro & Tailwind CSS.',
@@ -312,6 +314,7 @@ export const ui = {
     'sidebar.footer': 'Cloud & AI',
     'sidebar.toggle': 'Seitenleiste ein- oder ausblenden',
     'lang.switch': 'Sprache ändern',
+    'theme.toggle': 'Helles/dunkles Thema wechseln',
 
     'common.back': 'Zurück',
     'footer.builtWith': 'Erstellt mit Astro & Tailwind CSS.',

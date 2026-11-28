@@ -38,3 +38,6 @@ infrastructure/*.tfvars
 infrastructure/*.tfvars.json
 !infrastructure/*.tfvars.example
 infrastructure/.terraform.tfstate.lock.info
+
+# Terraform workspaces (estado local por cuenta)
+infrastructure/terraform.tfstate.d/

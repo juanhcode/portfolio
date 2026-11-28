@@ -2,6 +2,7 @@
 import Sidebar from '../components/layout/Sidebar.astro';
 import MobileNav from '../components/layout/MobileNav.astro';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher.astro';
+import ThemeToggle from '../components/layout/ThemeToggle.astro';
 import { getLangFromUrl } from '../i18n/config';
 import { useTranslations } from '../i18n/ui';
 import '../styles/global.css';
@@ -35,6 +36,17 @@ const {
       rel="stylesheet"
     />
     <title>{title}</title>
+    <script is:inline>
+      // Aplica el tema guardado antes del render para evitar parpadeo.
+      // Por defecto: oscuro. Si el usuario eligió claro, se añade la clase "light".
+      (function () {
+        try {
+          if (localStorage.getItem('theme') === 'light') {
+            document.documentElement.classList.add('light');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script is:inline>
       // Detección de idioma del navegador en la primera visita (solo desde la raíz en español).
       (function () {
@@ -85,9 +97,10 @@ const {
     </style>
   </head>
   <body class="bg-base-950 text-zinc-300 min-h-screen antialiased">
-    <!-- Selector de idioma fijo (esquina superior derecha) -->
-    <div class="fixed right-4 top-4 z-[70]">
+    <!-- Selector de idioma + tema (esquina superior derecha) -->
+    <div class="fixed right-4 top-4 z-[70] flex items-center gap-2">
       <LanguageSwitcher variant="floating" />
+      <ThemeToggle />
     </div>
 
     <div class="flex min-h-screen">
