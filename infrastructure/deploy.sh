@@ -56,12 +56,13 @@ aws s3 sync "$DIST_DIR/" "s3://$BUCKET/" \
   --cache-control "public,max-age=0,must-revalidate" \
   --content-type "text/html; charset=utf-8"
 
-# 3) Invalidar CloudFront solo para el HTML (los assets con hash no cambian de
-#    nombre, así que no necesitan invalidación). Esto minimiza costos.
-echo "==> Invalidando caché de CloudFront (HTML)..."
+# 3) Invalidar CloudFront. CloudFront solo admite el comodín "*" al final de la
+#    ruta, así que se usa "/*": cuenta como UNA sola ruta de invalidación
+#    (las primeras 1000 rutas al mes son gratuitas).
+echo "==> Invalidando caché de CloudFront..."
 INVALIDATION_ID="$(aws cloudfront create-invalidation \
   --distribution-id "$DIST_ID" \
-  --paths "/" "/index.html" "/*/index.html" "/*.html" \
+  --paths "/*" \
   --query 'Invalidation.Id' --output text)"
 
 echo "==> Invalidación creada: $INVALIDATION_ID"
