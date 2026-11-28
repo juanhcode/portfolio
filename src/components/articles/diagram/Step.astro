@@ -1,0 +1,9 @@
+---
+/** Círculo numerado para marcar pasos dentro de un diagrama. */
+interface Props { x: number; y: number; n: string | number; tone?: 'accent' | 'data' | 'danger' | 'ctrl' }
+const { x, y, n, tone = 'accent' } = Astro.props;
+---
+<g class={`dg-step dg-step-${tone}`}>
+  <circle cx={x} cy={y} r="9" />
+  <text x={x} y={y + 3.5} text-anchor="middle">{n}</text>
+</g>

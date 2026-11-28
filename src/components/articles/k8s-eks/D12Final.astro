@@ -1,0 +1,40 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+type I = { n: string; l: string; s?: string; k?: any; c?: string };
+const layers: { x: number; y: number; w: number; h: number; label: string; items: I[] }[] = [
+  { x: 20, y: 20, w: 470, h: 120, label: 'Edge y acceso', items: [
+    { n: 'users', k: 'gen', l: 'Usuarios' }, { n: 'route53', l: 'Route 53', s: 'health checks' }, { n: 'acm', l: 'ACM', s: 'TLS' }, { n: 'alb', l: 'ALB', s: 'multi-AZ' } ] },
+  { x: 510, y: 20, w: 470, h: 120, label: 'Entrega (CI/CD + GitOps + IaC)', items: [
+    { n: 'githubactions', k: 'tech', l: 'GitHub Actions', s: 'OIDC' }, { n: 'ecr', l: 'Amazon ECR', s: 'inmutable' }, { n: 'argo', k: 'tech', l: 'Argo CD', s: 'GitOps' }, { n: 'terraform', k: 'tech', l: 'Terraform', s: 'state en S3' } ] },
+  { x: 20, y: 160, w: 960, h: 130, label: 'Cómputo · Amazon EKS en 3 AZs', items: [
+    { n: 'eks', l: 'EKS', s: 'control plane' }, { n: 'ec2', l: 'MNG sistema', s: 'add-ons críticos' }, { n: 'KAR', k: 'badge', c: '#ED7100', l: 'Karpenter', s: 'On-Demand + Spot' },
+    { n: 'react', k: 'tech', l: 'frontend', s: 'HPA' }, { n: 'springboot', k: 'tech', l: 'backend', s: 'HPA + PDB' }, { n: 'LBC', k: 'badge', c: '#8C4FFF', l: 'AWS LB Controller' },
+    { n: 'CSI', k: 'badge', c: '#3F8624', l: 'EBS / EFS CSI' }, { n: 'iam', l: 'Pod Identity', s: 'IAM por pod' } ] },
+  { x: 20, y: 310, w: 470, h: 120, label: 'Datos', items: [
+    { n: 'rds', l: 'RDS PostgreSQL', s: 'Multi-AZ' }, { n: 'elasticache', l: 'ElastiCache', s: 'réplica + failover' }, { n: 'efs', l: 'Amazon EFS', s: 'RWX' }, { n: 's3', l: 'Amazon S3', s: 'objetos' } ] },
+  { x: 510, y: 310, w: 470, h: 120, label: 'Resiliencia', items: [
+    { n: 'backup', l: 'AWS Backup', s: 'RDS · EBS · EFS' }, { n: 'VEL', k: 'badge', c: '#2D6FD6', l: 'Velero', s: 'recursos K8s' }, { n: 'rds-multiaz', l: 'Multi-AZ', s: 'failover' }, { n: 'region', k: 'aws', l: 'Copia cross-region', s: 'DR' } ] },
+  { x: 20, y: 450, w: 470, h: 130, label: 'Seguridad y cumplimiento', items: [
+    { n: 'kms', l: 'KMS' }, { n: 'secrets-manager', l: 'Secrets Mgr' }, { n: 'guardduty', l: 'GuardDuty', s: 'EKS Runtime' }, { n: 'inspector', l: 'Inspector', s: 'ECR + EC2' }, { n: 'security-hub', l: 'Security Hub' }, { n: 'cloudtrail', l: 'CloudTrail' } ] },
+  { x: 510, y: 450, w: 470, h: 130, label: 'Observabilidad', items: [
+    { n: 'cloudwatch', l: 'CloudWatch', s: 'Container Insights' }, { n: 'amp', l: 'Managed', s: 'Prometheus' }, { n: 'amg', l: 'Managed', s: 'Grafana' }, { n: 'adot', l: 'ADOT', s: 'OpenTelemetry' }, { n: 'xray', l: 'X-Ray', s: 'trazas' } ] },
+];
+---
+<Figure n={12} w={1000} h={600} title="Arquitectura final de producción: la plataforma completa por capas" caption="La vista por capas complementa la Figura 2, que muestra la red: aquí aparecen todos los servicios que operan la plataforma una vez terminada la migración.">
+  {layers.map((L) => {
+    const step = (L.w - 20) / L.items.length;
+    return (
+      <g>
+        <Grp x={L.x} y={L.y} w={L.w} h={L.h} kind={L.label.startsWith('Cómputo') ? 'k8s' : 'generic'} label={L.label} />
+        {L.items.map((it, i) => (
+          <Ico x={L.x + 10 + step * i + step / 2} y={L.y + 58} name={it.n === 'region' ? 'grp-region' : it.n} kind={it.k ?? 'aws'} color={it.c} size={36} label={it.l} sub={it.s} />
+        ))}
+      </g>
+    );
+  })}
+</Figure>

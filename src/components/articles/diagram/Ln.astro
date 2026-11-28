@@ -1,0 +1,25 @@
+---
+/**
+ * Conector con flecha. Acepta `d` (path SVG) o `points` "x1,y1 x2,y2 ...".
+ * tone: default | accent (tráfico de usuario) | data (datos/replicación) | ctrl (control/observabilidad) | danger (rollback)
+ */
+interface Props {
+  d?: string;
+  points?: string;
+  tone?: 'default' | 'accent' | 'data' | 'ctrl' | 'danger';
+  dashed?: boolean;
+  both?: boolean;
+  label?: string;
+  lx?: number;
+  ly?: number;
+  anchor?: 'start' | 'middle' | 'end';
+  noArrow?: boolean;
+}
+const { d, points, tone = 'default', dashed = false, both = false, label, lx, ly, anchor = 'middle', noArrow = false } = Astro.props;
+const path = d ?? (points ? 'M ' + points.trim().split(/\s+/).join(' L ') : '');
+const marker = noArrow ? undefined : `url(#dg-arr-${tone})`;
+---
+<g class={`dg-ln dg-ln-${tone}${dashed ? ' dg-dashed' : ''}`}>
+  <path d={path} marker-end={marker} marker-start={both ? `url(#dg-arr-${tone}-start)` : undefined} />
+  {label && lx !== undefined && ly !== undefined && <text x={lx} y={ly} text-anchor={anchor} class="dg-ln-label">{label}</text>}
+</g>

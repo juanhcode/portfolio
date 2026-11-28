@@ -1,0 +1,29 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={13} w={1000} h={400} title="Arquitectura de observabilidad en EKS" caption="Las métricas viajan con remote_write firmado con SigV4 hacia Amazon Managed Service for Prometheus. Los logs van a CloudWatch Logs mediante el add-on amazon-cloudwatch-observability (CloudWatch agent + Fluent Bit), y las trazas OTLP a X-Ray. Grafana consulta las tres fuentes.">
+  <Grp x={20} y={40} w={400} h={330} kind="k8s" label="Amazon EKS" />
+  <Grp x={520} y={40} w={460} h={330} kind="cloud" label="Servicios administrados" />
+  <Ico x={90} y={120} name="springboot" kind="tech" label="apps" sub="/metrics · OTLP" />
+  <Ico x={90} y={250} name="KSM" kind="badge" color="#326CE5" label="kube-state-metrics" sub="node-exporter" />
+  <Ico x={250} y={120} name="adot" label="ADOT Collector" sub="o Prometheus agent" />
+  <Ico x={250} y={250} name="fluentbit" kind="tech" label="CW agent + Fluent Bit" sub="add-on de EKS" />
+  <Ico x={600} y={100} name="amp" label="Managed Prometheus" sub="AMP workspace" />
+  <Ico x={600} y={215} name="cloudwatch" label="CloudWatch Logs" sub="+ Container Insights" />
+  <Ico x={600} y={315} name="xray" label="AWS X-Ray" sub="trazas" />
+  <Ico x={860} y={100} name="amg" label="Managed Grafana" sub="dashboards" />
+  <Ico x={860} y={250} name="AM" kind="badge" color="#E6522C" label="Alertmanager (AMP)" sub="→ SNS → Slack / PagerDuty" />
+
+  <Ln points="112,120 228,120" tone="ctrl" label="scrape + OTLP" lx={170} ly={113} />
+  <Ln points="112,240 228,135" tone="ctrl" dashed />
+  <Ln points="272,112 578,100" tone="ctrl" label="remote_write (SigV4)" lx={425} ly={98} />
+  <Ln d="M 272 130 L 460 130 L 460 315 L 578 315" tone="ctrl" dashed label="trazas" lx={466} ly={290} anchor="start" />
+  <Ln points="272,250 578,218" tone="data" label="logs" lx={390} ly={231} />
+  <Ln points="622,94 838,94" label="PromQL" lx={730} ly={88} />
+  <Ln d="M 622 108 L 720 108 L 720 250 L 838 250" tone="ctrl" label="reglas de alerta" lx={726} ly={185} anchor="start" />
+</Figure>

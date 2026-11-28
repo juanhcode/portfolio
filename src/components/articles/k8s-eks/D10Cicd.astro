@@ -1,0 +1,40 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+const mermaid = `flowchart LR
+  DEV[Developer] -->|1. git push| REPO[Repo app]
+  REPO -->|2. trigger| GHA[GitHub Actions]
+  GHA -->|3-4. build, test, Trivy, docker build| GHA
+  GHA -->|OIDC AssumeRoleWithWebIdentity| IAM[IAM role]
+  GHA -->|5. push imagen| ECR[(Amazon ECR)]
+  GHA -->|6. commit image.tag| GITOPS[Repo GitOps]
+  ARGO[Argo CD] -->|7. observa| GITOPS
+  ARGO -->|8. sync| EKS[Amazon EKS]
+  EKS -->|9. pull| ECR`;
+---
+<Figure n={10} w={1000} h={400} title="CI/CD con GitHub Actions y despliegue GitOps con Argo CD" caption="El pipeline nunca recibe credenciales del clúster. Publica la imagen en ECR con credenciales temporales (OIDC) y actualiza el tag en el repositorio GitOps. Argo CD, que corre dentro de EKS, detecta el cambio y reconcilia el estado deseado." mermaid={mermaid}>
+  <Ico x={60} y={80} name="user" kind="gen" label="Developer" />
+  <Ico x={180} y={80} name="github" kind="tech" label="Repo app" sub="acme/backend" />
+  <Ico x={300} y={80} name="githubactions" kind="tech" label="GitHub Actions" sub="CI" />
+  <Box x={350} y={55} w={330} h={50} title="Pipeline CI" lines={['compilar → pruebas → Trivy → docker build']} />
+  <Ico x={760} y={80} name="ecr" label="Amazon ECR" sub="tag = git SHA" />
+  <Ico x={530} y={185} name="iam" label="IAM role (OIDC)" sub="sin access keys" />
+  <Ico x={300} y={290} name="github" kind="tech" label="Repo GitOps" sub="acme/platform-gitops" />
+  <Ico x={530} y={290} name="argo" kind="tech" label="Argo CD" sub="dentro de EKS" />
+  <Ico x={760} y={290} name="eks" label="Amazon EKS" sub="Deployment backend" />
+
+  <Ln points="82,80 158,80" tone="accent" label="1 · git push" lx={120} ly={72} />
+  <Ln points="202,80 278,80" tone="accent" label="2 · trigger" lx={240} ly={72} />
+  <Ln points="322,80 348,80" tone="accent" />
+  <Ln points="680,80 738,80" tone="data" label="5 · push" lx={709} ly={72} />
+  <Ln d="M 315 132 L 315 185 L 508 185" tone="ctrl" dashed label="AssumeRoleWithWebIdentity" lx={410} ly={179} />
+  <Ln points="552,178 737,98" tone="ctrl" dashed label="credenciales temporales" lx={640} ly={128} />
+  <Ln points="285,132 285,268" tone="accent" label="6 · commit image.tag" lx={277} ly={215} anchor="end" />
+  <Ln points="508,290 322,290" tone="ctrl" label="7 · observa el repo" lx={415} ly={283} />
+  <Ln points="552,290 738,290" tone="accent" label="8 · sync" lx={645} ly={283} />
+  <Ln points="760,268 760,136" label="9 · pull imagen" lx={768} ly={205} anchor="start" />
+</Figure>

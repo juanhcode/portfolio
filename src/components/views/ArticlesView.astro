@@ -38,7 +38,7 @@ function formatDate(date: Date): string {
           </div>
           <div class="mt-3">
             <a
-              href={article.data.externalUrl || localizedPath(`/articles/${article.id}`, lang)}
+              href={article.data.externalUrl || localizedPath(`/articles/${article.slug}`, lang)}
               class="inline-flex items-center gap-1 text-sm font-medium text-zinc-400 transition-colors hover:text-white"
               {...(article.data.externalUrl ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
             >

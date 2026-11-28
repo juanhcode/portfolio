@@ -1,0 +1,33 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={7} w={1000} h={430} title="Migración de Persistent Volumes: decidir el método según el tipo de dato" caption="Copiar el disco de un PVC no garantiza consistencia en una base de datos activa. El método correcto depende de qué hay dentro del volumen, no de dónde está guardado.">
+  <Box x={20} y={170} w={190} h={90} tone="accent" title="¿Qué contiene el PV?" lines={['Clasifica cada PVC del', 'inventario por tipo de dato']} />
+  <Ln d="M 210 215 L 250 215 L 250 55 L 288 55" />
+  <Ln d="M 250 215 L 250 160 L 288 160" />
+  <Ln d="M 250 215 L 250 265 L 288 265" />
+  <Ln d="M 250 215 L 250 370 L 288 370" />
+  <Box x={290} y={15} w={300} h={80} tone="data" title="Base de datos transaccional" lines={['PostgreSQL, MySQL, MongoDB…', 'Migrar a nivel de aplicación: replicación', 'lógica, DMS o dump/restore']} />
+  <Box x={290} y={120} w={300} h={80} title="Archivos compartidos (RWX)" lines={['NFS, CephFS, uploads, media', 'Copia a nivel de archivo con', 'AWS DataSync o rsync']} />
+  <Box x={290} y={225} w={300} h={80} title="Datos de aplicación (RWO)" lines={['Índices, colas embebidas, archivos locales', 'Velero File System Backup (Kopia)', 'y restore sobre EBS gp3']} />
+  <Box x={290} y={330} w={300} h={80} title="Regenerable / caché" lines={['Redis de caché, temporales, build cache', 'No se migra: se reconstruye', 'en el destino (warm-up)']} />
+  <Ico x={690} y={55} name="dms" label="DMS / pglogical" />
+  <Ico x={690} y={160} name="datasync" label="AWS DataSync" />
+  <Ico x={690} y={265} name="VEL" kind="badge" color="#2D6FD6" label="Velero FSB" />
+  <Ico x={870} y={55} name="rds" label="Amazon RDS / Aurora" />
+  <Ico x={870} y={160} name="efs" label="Amazon EFS" sub="(o S3 si son objetos)" />
+  <Ico x={870} y={265} name="ebs-gp3" label="Amazon EBS gp3" />
+  <Ico x={870} y={370} name="elasticache" label="ElastiCache" sub="vacía + warm-up" />
+  <Ln points="590,55 668,55" tone="data" />
+  <Ln points="712,55 848,55" tone="data" />
+  <Ln points="590,160 668,160" tone="data" />
+  <Ln points="712,160 848,160" tone="data" />
+  <Ln points="590,265 668,265" tone="data" />
+  <Ln points="712,265 848,265" tone="data" />
+  <Ln points="590,370 848,370" dashed label="no migrar datos" lx={720} ly={363} />
+</Figure>

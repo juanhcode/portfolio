@@ -130,6 +130,10 @@ export const ui = {
     'articles.subtitle': 'Publicaciones técnicas y reflexiones sobre ingeniería de software',
     'articles.meta.description': 'Publicaciones técnicas',
     'articles.read': 'Leer artículo',
+    'articles.back': 'Volver a Artículos',
+    'articles.toc': 'Tabla de contenidos',
+    'articles.minutes': 'min de lectura',
+    'articles.top': 'Volver arriba',
 
     // Repositories
     'repos.title': 'Repositorios Destacados',
@@ -270,6 +274,10 @@ export const ui = {
     'articles.subtitle': 'Technical publications and reflections on software engineering',
     'articles.meta.description': 'Technical publications',
     'articles.read': 'Read article',
+    'articles.back': 'Back to Articles',
+    'articles.toc': 'Table of contents',
+    'articles.minutes': 'min read',
+    'articles.top': 'Back to top',
 
     'repos.title': 'Featured Repositories',
     'repos.subtitle': 'Open source and public projects on GitHub',
@@ -407,6 +415,10 @@ export const ui = {
     'articles.subtitle': 'Technische Veröffentlichungen und Gedanken zur Softwaretechnik',
     'articles.meta.description': 'Technische Veröffentlichungen',
     'articles.read': 'Artikel lesen',
+    'articles.back': 'Zurück zu Artikeln',
+    'articles.toc': 'Inhaltsverzeichnis',
+    'articles.minutes': 'Min. Lesezeit',
+    'articles.top': 'Nach oben',
 
     'repos.title': 'Ausgewählte Repositories',
     'repos.subtitle': 'Open Source und öffentliche Projekte auf GitHub',

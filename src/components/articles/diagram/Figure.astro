@@ -1,0 +1,34 @@
+---
+/**
+ * Contenedor de diagrama: número, título, SVG desplazable en móvil, leyenda opcional
+ * y (opcional) el código Mermaid editable equivalente en un <details>.
+ */
+interface Props {
+  n: number | string;
+  title: string;
+  caption?: string;
+  w: number;
+  h: number;
+  minWidth?: number;
+  mermaid?: string;
+}
+const { n, title, caption, w, h, minWidth = 720, mermaid } = Astro.props;
+---
+<figure class="dg-figure not-prose" id={`fig-${n}`}>
+  <figcaption class="dg-figcap">
+    <span class="dg-fignum">Figura {n}</span>
+    <span class="dg-figtitle">{title}</span>
+  </figcaption>
+  <div class="dg-scroll">
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Figura ${n}: ${title}`} style={`min-width:${minWidth}px`} class="dg-svg" font-family="Poppins, system-ui, sans-serif">
+      <slot />
+    </svg>
+  </div>
+  {caption && <p class="dg-caption">{caption}</p>}
+  {mermaid && (
+    <details class="dg-mermaid">
+      <summary>Ver código Mermaid editable</summary>
+      <pre><code>{mermaid}</code></pre>
+    </details>
+  )}
+</figure>

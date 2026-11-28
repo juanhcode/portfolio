@@ -1,0 +1,46 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+const mermaid = `sequenceDiagram
+  participant V1 as Velero (on-prem)
+  participant NA1 as node-agent (Kopia)
+  participant S3 as Amazon S3
+  participant V2 as Velero (EKS, BSL readOnly)
+  participant NA2 as node-agent (EKS)
+  V1->>V1: lee recursos de la API (namespaces acme-*)
+  NA1->>S3: sube datos de PVs (File System Backup)
+  V1->>S3: sube manifiestos .tar.gz + metadatos
+  V2->>S3: sincroniza la lista de backups
+  V2->>V2: restore: crea PVC (gp3) y recursos
+  NA2->>S3: descarga datos
+  NA2->>NA2: escribe en volúmenes EBS`;
+---
+<Figure n={6} w={1000} h={420} title="Backup y restore entre clústeres con Velero" caption="Los snapshots CSI de Ceph o Longhorn no se pueden restaurar en AWS, así que los datos viajan con File System Backup (Kopia) a S3. En el destino, un ConfigMap de Velero cambia la StorageClass de ceph-rbd a gp3 durante el restore." mermaid={mermaid}>
+  <Grp x={20} y={50} w={330} h={340} kind="k8s" label="Clúster on-prem (origen)" />
+  <Grp x={650} y={50} w={330} h={340} kind="k8s" label="Amazon EKS (destino)" />
+  <Ico x={110} y={130} name="VEL" kind="badge" color="#2D6FD6" label="Velero server" sub="Deployment" />
+  <Ico x={260} y={130} name="NA" kind="badge" color="#5A6B86" label="node-agent" sub="DaemonSet · Kopia" />
+  <Ico x={110} y={280} name="kubernetes" kind="tech" label="Namespaces acme-*" sub="Deploy, PVC, CM, Secret" />
+  <Ico x={260} y={280} name="disk" kind="gen" label="PVs ceph-rbd" sub="datos de la app" />
+  <Ico x={500} y={200} name="s3" label="Amazon S3" sub="acme-velero-backups" />
+  <Ico x={500} y={320} name="kms" label="AWS KMS" sub="SSE-KMS" />
+  <Ico x={740} y={130} name="VEL" kind="badge" color="#2D6FD6" label="Velero server" sub="BSL readOnly" />
+  <Ico x={890} y={130} name="NA" kind="badge" color="#5A6B86" label="node-agent" sub="DaemonSet" />
+  <Ico x={740} y={280} name="kubernetes" kind="tech" label="Namespaces restaurados" sub="mismos nombres" />
+  <Ico x={890} y={280} name="ebs-gp3" label="EBS gp3" sub="vía EBS CSI" />
+
+  <Ln points="110,258 110,180" tone="ctrl" label="1 · lee recursos" lx={118} ly={222} anchor="start" />
+  <Ln points="260,258 260,180" tone="data" label="2 · lee PVs" lx={268} ly={222} anchor="start" />
+  <Ln d="M 110 108 L 110 84 L 480 84 L 480 178" tone="ctrl" label="3 · manifiestos .tar.gz" lx={300} ly={80} />
+  <Ln d="M 282 135 L 405 135 L 405 200 L 478 200" tone="data" label="4 · datos (Kopia)" lx={405} ly={128} />
+  <Ln points="500,222 500,298" tone="ctrl" dashed noArrow />
+  <Ln d="M 520 178 L 520 84 L 740 84 L 740 108" tone="ctrl" label="5 · sync de backups" lx={630} ly={80} />
+  <Ln d="M 522 212 L 820 212 L 820 140 L 868 140" tone="data" label="6 · restaura datos" lx={680} ly={207} />
+  <Ln points="740,180 740,258" tone="accent" label="7 · crea recursos" lx={748} ly={240} anchor="start" />
+  <Ln points="890,180 890,258" tone="data" label="8 · escribe" lx={898} ly={240} anchor="start" />
+  <text x={665} y={375} class="dg-muted dg-mono">change-storage-class: ceph-rbd → gp3</text>
+</Figure>

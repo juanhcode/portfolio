@@ -1,0 +1,51 @@
+---
+/**
+ * Nodo de diagrama (se usa DENTRO de un <svg>).
+ * kind:
+ *  - aws   : icono oficial de servicio/recurso AWS (public/articles-assets/icons/aws/<name>.svg)
+ *  - gen   : icono general de AWS con variante clara/oscura según el tema
+ *  - tech  : logo de herramienta open source sobre una ficha blanca
+ *  - badge : ficha con texto (para herramientas sin logo en el set)
+ * (x, y) es el CENTRO del icono.
+ */
+interface Props {
+  x: number;
+  y: number;
+  name: string;
+  label?: string;
+  sub?: string;
+  kind?: 'aws' | 'gen' | 'tech' | 'badge';
+  size?: number;
+  color?: string;
+  labelPos?: 'bottom' | 'right' | 'left' | 'top';
+}
+const { x, y, name, label, sub, kind = 'aws', size = 40, color = '#5A6B86', labelPos = 'bottom' } = Astro.props;
+const base = '/articles-assets/icons';
+const h = size / 2;
+const lx = labelPos === 'right' ? x + h + 8 : labelPos === 'left' ? x - h - 8 : x;
+const anchor = labelPos === 'right' ? 'start' : labelPos === 'left' ? 'end' : 'middle';
+const ly = labelPos === 'bottom' ? y + h + 14 : labelPos === 'top' ? y - h - (sub ? 20 : 7) : y + (sub ? -2 : 4);
+---
+<svg overflow="visible" class="dg-node">
+  {kind === 'aws' && <image href={`${base}/aws/${name}.svg`} x={x - h} y={y - h} width={size} height={size} />}
+  {kind === 'gen' && (
+    <>
+      <image class="dg-only-dark" href={`${base}/aws/${name}-dark.svg`} x={x - h} y={y - h} width={size} height={size} />
+      <image class="dg-only-light" href={`${base}/aws/${name}-light.svg`} x={x - h} y={y - h} width={size} height={size} />
+    </>
+  )}
+  {kind === 'tech' && (
+    <>
+      <rect class="dg-chip" x={x - h} y={y - h} width={size} height={size} rx={size * 0.18} />
+      <image href={`${base}/tech/${name}.svg`} x={x - h * 0.62} y={y - h * 0.62} width={size * 0.62} height={size * 0.62} />
+    </>
+  )}
+  {kind === 'badge' && (
+    <>
+      <rect x={x - h} y={y - h} width={size} height={size} rx={size * 0.18} fill={color} />
+      <text x={x} y={y + 4} text-anchor="middle" class="dg-badge-text">{name}</text>
+    </>
+  )}
+  {label && <text x={lx} y={ly} text-anchor={anchor} class="dg-label">{label}</text>}
+  {sub && <text x={lx} y={ly + 12.5} text-anchor={anchor} class="dg-sub">{sub}</text>}
+</svg>

@@ -1,0 +1,3511 @@
+---
+title: 'From On-Premises Kubernetes to Amazon EKS: A Complete Cloud Migration Guide'
+subtitle: 'A Practical, End-to-End Tutorial for Migrating Containerized Workloads, Persistent Data, Networking and Infrastructure to AWS.'
+description: 'Guía técnica de principio a fin para migrar un clúster Kubernetes on-premise a Amazon EKS: assessment, Landing Zone con Terraform, EKS, ECR, Velero, migración de volúmenes y bases de datos, networking, seguridad, GitOps, cutover, validación y FinOps, con un caso práctico completo.'
+publishDate: 2026-11-28
+tags: ['aws', 'kubernetes', 'amazon-eks', 'cloud-migration', 'terraform', 'velero', 'gitops']
+draft: false
+---
+import Callout from '../../components/articles/Callout.astro';
+import ServiceStrip from '../../components/articles/ServiceStrip.astro';
+import D01 from '../../components/articles/k8s-eks/D01OnPrem.astro';
+import D02 from '../../components/articles/k8s-eks/D02Aws.astro';
+import D03 from '../../components/articles/k8s-eks/D03Hybrid.astro';
+import D04 from '../../components/articles/k8s-eks/D04Process.astro';
+import D05 from '../../components/articles/k8s-eks/D05Images.astro';
+import D06 from '../../components/articles/k8s-eks/D06Velero.astro';
+import D07 from '../../components/articles/k8s-eks/D07Volumes.astro';
+import D08 from '../../components/articles/k8s-eks/D08Database.astro';
+import D09 from '../../components/articles/k8s-eks/D09Network.astro';
+import D10 from '../../components/articles/k8s-eks/D10Cicd.astro';
+import D11 from '../../components/articles/k8s-eks/D11Cutover.astro';
+import D12 from '../../components/articles/k8s-eks/D12Final.astro';
+import D13 from '../../components/articles/k8s-eks/D13Observability.astro';
+
+<ServiceStrip items={[
+  { icon: 'kubernetes', label: 'Kubernetes', kind: 'tech' },
+  { icon: 'eks', label: 'Amazon EKS' },
+  { icon: 'ecr', label: 'Amazon ECR' },
+  { icon: 'vpc', label: 'Amazon VPC' },
+  { icon: 'rds', label: 'Amazon RDS' },
+  { icon: 'elasticache', label: 'ElastiCache' },
+  { icon: 'efs', label: 'Amazon EFS' },
+  { icon: 'dms', label: 'AWS DMS' },
+  { icon: 'terraform', label: 'Terraform', kind: 'tech' },
+  { icon: 'argo', label: 'Argo CD', kind: 'tech' },
+]} />
+
+## Resumen ejecutivo
+
+Migrar Kubernetes a la nube **no es copiar YAML de un clúster a otro**. Un clúster on-premise acumula durante años decisiones que dependen del datacenter: StorageClasses atadas a Ceph o NFS, balanceadores físicos, DNS interno, registries privados, certificados emitidos por una CA corporativa y bases de datos que corren como StatefulSets. Cada una de esas piezas necesita una decisión explícita: **conservar, reemplazar o modernizar**.
+
+Esta guía recorre una migración real de principio a fin con un escenario concreto: **ACME Technologies**, una empresa con un clúster `kubeadm` de 3 control planes y 4 workers que ejecuta un frontend, un backend Spring Boot, PostgreSQL, Redis, ingress-nginx, Prometheus y Grafana. El destino es **Amazon EKS** dentro de una Landing Zone multi-cuenta construida con Terraform.
+
+Las decisiones principales de la arquitectura propuesta son:
+
+| Decisión | Elección para ACME | Motivo |
+|---|---|---|
+| Plataforma de contenedores | Amazon EKS con Managed Node Groups + Karpenter | Control plane administrado y escalado eficiente de nodos |
+| Base de datos | Amazon RDS for PostgreSQL Multi-AZ (replatform) | Elimina la operación de backups, HA y parches de un StatefulSet crítico |
+| Caché | Amazon ElastiCache (Valkey o Redis OSS) | Redis se usa como caché: se reconstruye, no se migra |
+| Ingress | AWS Load Balancer Controller + ALB | ingress-nginx fue retirado por la comunidad Kubernetes |
+| Migración de manifiestos | Helm/Kustomize en Git + Argo CD, con Velero como red de seguridad | Reproducibilidad, auditoría y rollback |
+| Migración de datos | Replicación lógica de PostgreSQL (o AWS DMS) con cutover de minutos | Downtime mínimo y validable |
+| Identidad de pods | EKS Pod Identity | Credenciales temporales por ServiceAccount, sin access keys |
+| Observabilidad | Prometheus → Amazon Managed Service for Prometheus + Grafana, logs en CloudWatch | Conserva dashboards y PromQL y elimina operación |
+
+El resultado esperado es una plataforma con alta disponibilidad en 3 zonas de disponibilidad, despliegues GitOps auditables, secretos fuera del clúster y un costo mensual predecible y optimizable.
+
+<Callout type="info" title="Cómo leer esta guía">
+Los capítulos 1 a 5 construyen criterio: conceptos, arquitecturas, assessment y estrategia. Del 6 al 19 están las tareas técnicas en el orden en que se ejecutan en un proyecto real, más el troubleshooting. El capítulo 20 une todo en un laboratorio integral con un repositorio de ejemplo. Los bloques marcados como **Ejemplo didáctico** simplifican a propósito; los marcados como **Configuración recomendada para producción** reflejan lo que desplegaría en un cliente.
+</Callout>
+
+<Callout type="warning" title="Versiones y vigencia">
+Redactado y verificado en noviembre de 2026 contra la documentación oficial y el código fuente de cada herramienta. Los ejemplos usan Kubernetes 1.37 en EKS (la versión más reciente en soporte estándar), el provider de Terraform `hashicorp/aws` 6.x, los módulos `terraform-aws-modules/vpc` 6.x, `terraform-aws-modules/eks` 21.x y `terraform-aws-modules/eks-pod-identity` 2.x, Velero 1.19 con `velero-plugin-for-aws` 1.15, Karpenter 1.15 y AWS Load Balancer Controller 3.x. Antes de ejecutar nada, confirma las versiones vigentes con `aws eks describe-cluster-versions` y en la matriz de compatibilidad de cada herramienta. Las versiones cambian rápido y los parámetros de los módulos de Terraform cambian entre versiones mayores.
+</Callout>
+
+## 1. Introducción: comprender la migración
+
+### 1.1 Qué es una infraestructura on-premise
+
+Una infraestructura **on-premise** es aquella cuyo hardware compra, instala y opera la propia organización, en su datacenter o en un espacio de colocation. La empresa es responsable de todo el stack: energía, refrigeración, red física, servidores, almacenamiento, hipervisores, sistemas operativos y, encima de todo eso, las plataformas y aplicaciones.
+
+Esto da control total, pero también **responsabilidad total**. Si un disco falla a las 3 a. m., el equipo de la empresa lo cambia. Si se necesita el doble de capacidad para el Black Friday, alguien tuvo que comprar los servidores con meses de anticipación.
+
+### 1.2 Kubernetes en un datacenter propio
+
+**Kubernetes** es un orquestador de contenedores: recibe una descripción declarativa del estado deseado ("quiero 4 réplicas de este contenedor, expuestas en este puerto, con este volumen") y trabaja continuamente para que el estado real coincida. Sus piezas principales son:
+
+- **Control plane**: `kube-apiserver` (la API), `etcd` (la base de datos de estado), `kube-scheduler` (decide en qué nodo corre cada pod) y `kube-controller-manager` (los bucles de reconciliación).
+- **Worker nodes**: ejecutan `kubelet` (agente del nodo), un **container runtime** como `containerd` y `kube-proxy` (reglas de red para los Services).
+- **Add-ons**: un plugin de red (**CNI**) como Calico o Flannel, DNS interno (CoreDNS), un Ingress Controller, drivers de almacenamiento (**CSI**) y monitoreo.
+
+En un datacenter propio, el equipo instala Kubernetes con herramientas como `kubeadm`, Kubespray o RKE2 y queda a cargo de todo: actualizar el control plane, rotar certificados, respaldar `etcd`, operar el CNI, proveer balanceo de carga (no existe un `type: LoadBalancer` nativo sin algo como MetalLB) y ofrecer almacenamiento persistente con Ceph, NFS, Longhorn o un SAN.
+
+### 1.3 Qué significa migrar workloads contenerizados a la nube
+
+Un **workload** es una aplicación que corre en Kubernetes: un Deployment, un StatefulSet, un CronJob. Migrarlo significa que pase a ejecutarse en otro clúster (aquí, en AWS) **con su configuración, su identidad, su red, sus datos y su forma de desplegarse**.
+
+La parte fácil es el contenedor, que es portable por diseño. La parte difícil es todo lo que lo rodea:
+
+- **Los datos.** Un PersistentVolume de Ceph no "viaja". Hay que copiar el contenido con un método consistente.
+- **La red.** IPs, DNS, firewalls y balanceadores cambian por completo.
+- **La identidad.** Las credenciales estáticas deben convertirse en roles IAM.
+- **Las dependencias externas.** LDAP, un mainframe o una API interna que sigue on-premise.
+- **El proceso.** Los pipelines que hoy despliegan con un `kubeconfig` guardado en una variable de CI.
+
+### 1.4 Kubernetes autogestionado vs. Kubernetes administrado
+
+| Aspecto | Autogestionado (kubeadm on-premise) | Administrado (Amazon EKS) |
+|---|---|---|
+| Control plane | Tú lo instalas, escalas, respaldas y actualizas | AWS lo opera en varias AZs con SLA |
+| etcd | Tú haces backup, defragmentación y restore | Invisible para ti; AWS lo gestiona |
+| Actualizaciones | Manuales, nodo por nodo | Un comando o un cambio en Terraform para el control plane; nodos con rolling update |
+| Balanceadores | MetalLB, F5, HAProxy | ALB/NLB vía AWS Load Balancer Controller |
+| Almacenamiento | Ceph, NFS, Longhorn: tú operas el storage | EBS, EFS, S3 administrados |
+| Identidad | Certificados, tokens, LDAP | IAM + Access Entries + Pod Identity |
+| Costo | CAPEX (hardware) + personas | OPEX: tarifa del clúster + recursos consumidos |
+| Control | Total (kernel, flags del apiserver) | Algunos parámetros del control plane no son configurables |
+
+### 1.5 Qué es Amazon EKS
+
+**Amazon Elastic Kubernetes Service (EKS)** es Kubernetes **upstream y certificado por la CNCF**, con el control plane administrado por AWS. Las APIs, `kubectl`, Helm y los manifiestos son los mismos. Lo que cambia es quién opera el control plane y cómo se integra con la nube:
+
+- El **control plane** corre en cuentas de AWS, replicado en varias zonas de disponibilidad. Tú ves un endpoint de API.
+- Los **nodos** son instancias EC2 en tu VPC (Managed Node Groups, nodos autogestionados o Karpenter), Fargate o **EKS Auto Mode**, en el que AWS también gestiona nodos y add-ons críticos.
+- Los **pods** reciben IPs reales de la VPC gracias al **Amazon VPC CNI**.
+- La identidad se integra con **IAM**: los usuarios entran al clúster con Access Entries y los pods obtienen credenciales con **EKS Pod Identity** o IRSA.
+
+### 1.6 Cuándo conviene migrar a EKS y cuándo no
+
+**Conviene migrar cuando:**
+
+- El hardware llega al fin de vida o el contrato del datacenter vence, y renovar implica un CAPEX grande.
+- El equipo dedica más tiempo a operar Kubernetes que a entregar producto.
+- Se necesita elasticidad real (picos estacionales, nuevos mercados) o presencia multi-región.
+- Se quiere consumir servicios administrados (RDS, ElastiCache, S3) en lugar de operarlos dentro del clúster.
+- Hay requisitos de compliance que AWS ya cubre (ISO 27001, SOC 2, PCI DSS) y que son costosos de certificar on-premise.
+
+**Conviene no migrar, o no todavía, cuando:**
+
+- Existen requisitos regulatorios de **residencia de datos** que ninguna región de AWS cumple. En ese caso se puede evaluar EKS Anywhere, Outposts o EKS Hybrid Nodes.
+- Las aplicaciones dependen de latencias de sub-milisegundo con sistemas que se quedan on-premise (un mainframe, maquinaria industrial).
+- El hardware ya está amortizado, tiene años de vida útil y la carga es estable y predecible: el ahorro económico puede no existir.
+- El equipo no tiene ninguna experiencia en AWS y no hay presupuesto para capacitación: una migración sin criterio crea una factura sorpresa.
+
+### 1.7 Beneficios, riesgos, limitaciones y costos
+
+| Beneficios | Riesgos | Limitaciones | Costos a vigilar |
+|---|---|---|---|
+| Control plane administrado y multi-AZ | Downtime o pérdida de datos durante el cutover | Algunos flags del apiserver no son configurables | Tarifa por clúster (más alta en soporte extendido) |
+| Escalado de nodos en minutos | Factura inesperada (NAT, logs, transferencia) | Las IPs de pods consumen direcciones de la VPC | NAT Gateway: por hora y por GB procesado |
+| Servicios administrados para datos | Configuraciones IAM demasiado permisivas | Los volúmenes EBS están atados a una AZ | Transferencia entre AZs y hacia Internet |
+| Seguridad integrada (KMS, GuardDuty, IAM) | Dependencia del proveedor (lock-in) | Cuotas de servicio (ENIs, IPs, LBs) | CloudWatch Logs (ingesta) |
+| Infraestructura como código reproducible | Curva de aprendizaje del equipo | Las versiones de Kubernetes tienen ciclo de soporte fijo | Volúmenes y snapshots huérfanos |
+
+<Callout type="cost" title="La regla de oro del costo">
+EKS no es caro en sí. El control plane cuesta unos USD 73/mes en soporte estándar. Lo que encarece una plataforma son los nodos sobredimensionados, los NAT Gateways que procesan terabytes, los logs sin retención y las versiones de Kubernetes que caen en **soporte extendido**, que cuesta 6 veces más por clúster. El capítulo 18 trata esto en detalle.
+</Callout>
+
+### 1.8 Migrar contenedores, migrar un clúster o modernizar
+
+Son tres alcances distintos que a menudo se confunden:
+
+1. **Migrar contenedores (rehost de workloads).** Las mismas imágenes y los mismos manifiestos, con los ajustes mínimos (StorageClass, Ingress, registry), corren en EKS. Es rápido, pero hereda la deuda técnica.
+2. **Migrar el clúster (replatform de la plataforma).** Además de los workloads, se reemplazan los componentes de plataforma por equivalentes cloud: ingress-nginx por ALB, Ceph por EBS/EFS, Secrets por Secrets Manager, el registry por ECR, Prometheus autogestionado por Amazon Managed Service for Prometheus.
+3. **Modernizar aplicaciones (refactor).** Se cambia la aplicación: se extrae la base de datos a RDS, se separa un monolito, se adopta mensajería con SQS o se rediseña para escalar horizontalmente.
+
+En la práctica, un proyecto real **combina los tres** según la aplicación. La matriz de decisión del capítulo 5 sirve justamente para eso.
+
+### 1.9 El escenario: ACME Technologies
+
+**ACME Technologies** es una empresa de software B2B con unos 200 empleados. Su plataforma de facturación electrónica corre en un clúster Kubernetes on-premise instalado hace cuatro años con `kubeadm` en servidores Dell dentro de un datacenter propio.
+
+- El **contrato de colocation vence en 9 meses** y renovar implica comprar hardware nuevo.
+- Los **picos de fin de mes** (cierre contable) cuadruplican el tráfico y hoy se cubren con hardware ocioso el resto del mes.
+- El equipo de plataforma (3 personas) pasa el 40 % de su tiempo en tareas operativas: actualizar Kubernetes, reparar Ceph y renovar certificados.
+- Un cliente enterprise exige **alta disponibilidad multi-zona** y evidencia de controles de seguridad.
+
+**Objetivo del proyecto:** migrar a Amazon EKS en 12 semanas, con menos de 15 minutos de downtime en el cutover, cero pérdida de datos y un costo mensual comparable al TCO actual.
+
+#### Referencias
+
+- [What is Amazon EKS?](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html)
+- [Kubernetes Components](https://kubernetes.io/docs/concepts/overview/components/)
+- [Amazon EKS pricing](https://aws.amazon.com/eks/pricing/)
+- [Amazon EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html)
+
+## 2. Arquitectura de origen: infraestructura on-premise
+
+<D01 />
+
+### 2.1 Inventario de componentes y su papel
+
+| Componente | Implementación en ACME | Papel |
+|---|---|---|
+| Distribución | `kubeadm` v1.29, 3 control planes con etcd apilado | Instalación y ciclo de vida del clúster |
+| Control plane | `cp-01..03` detrás de un VIP de HAProxy (`:6443`) | API de Kubernetes en alta disponibilidad |
+| Worker nodes | 4 servidores (32 vCPU, 128 GiB) | Ejecutan los pods de las aplicaciones |
+| Container runtime | `containerd` 1.7 | Descarga imágenes y ejecuta contenedores (CRI) |
+| CNI | Calico (overlay IP-in-IP, pods en `192.168.0.0/16`) | Red de pods y NetworkPolicies |
+| Deployments | `frontend` (React servido por NGINX), `backend` (Spring Boot) | Aplicaciones stateless con réplicas |
+| StatefulSets | `postgresql` (14), `redis` (7) | Aplicaciones con identidad y almacenamiento estables |
+| Services | ClusterIP para todo; NodePort para ingress | Descubrimiento y balanceo interno |
+| Ingress | ingress-nginx como DaemonSet; F5 apunta a NodePort 30443 | Entrada HTTP(S), TLS, enrutamiento por host |
+| PV / PVC | PVC de 200 GiB (PostgreSQL), 50 GiB (uploads, RWX) | Almacenamiento persistente de los pods |
+| StorageClass | `ceph-rbd` (RWO, default), `nfs-client` (RWX) | Aprovisionamiento dinámico de volúmenes |
+| Registry | Harbor 2.x en `harbor.acme.local` | Almacena las imágenes privadas |
+| Base de datos | PostgreSQL 14 en StatefulSet, backups con `pg_dump` nocturno | Datos transaccionales de facturación |
+| Caché | Redis 7 en StatefulSet, sin persistencia crítica | Sesiones y caché de consultas |
+| Configuración | ConfigMaps + Secrets (base64, sin cifrado en etcd) | Parámetros y credenciales |
+| Observabilidad | kube-prometheus-stack (Prometheus, Alertmanager, Grafana) | Métricas, alertas y dashboards |
+| CI/CD | GitLab CI con runners on-premise y `kubectl apply` | Construcción y despliegue |
+| DNS | BIND interno (`*.acme.local`) | Resolución de nombres corporativos |
+
+<Callout type="warning" title="Deuda técnica típica que aparece en el assessment">
+Secrets sin cifrado en etcd, un `kubeconfig` de admin en una variable de CI, PostgreSQL sin réplica, StatefulSets con `nodeSelector` hacia un nodo con discos locales y un ingress-nginx sin actualizar desde hace dos años. Que no te sorprenda: es lo normal y es precisamente lo que la migración debe corregir.
+</Callout>
+
+## 3. Arquitectura destino: AWS
+
+<D02 />
+
+### 3.1 Componentes y responsabilidades en AWS
+
+- **Amazon VPC** (`10.20.0.0/16`) con 3 tipos de subred por AZ: **públicas** (solo ALB y NAT Gateways), **privadas de aplicación** (nodos y pods, con un `/20` grande porque cada pod consume una IP) y **privadas de datos** (RDS y ElastiCache, sin ruta a Internet).
+- **Internet Gateway** para la entrada y salida de las subredes públicas, y **NAT Gateway** por AZ para que los nodos privados salgan a Internet sin ser alcanzables.
+- **Route Tables**: las públicas con `0.0.0.0/0 → IGW`; las privadas de aplicación con `0.0.0.0/0 → NAT` de su misma AZ; las de datos sin ruta por defecto.
+- **Security Groups** como firewall con estado por recurso: el ALB acepta 443 desde Internet, los nodos aceptan tráfico desde el ALB y RDS solo acepta 5432 desde el SG de los nodos (o de pods específicos).
+- **Amazon EKS** con **Managed Node Groups** para add-ons de sistema y **Karpenter** para las aplicaciones.
+- **AWS IAM**: Access Entries para personas y pipelines, **EKS Pod Identity** para pods.
+- **Amazon ECR** como registry privado con escaneo de vulnerabilidades.
+- **Amazon EBS CSI Driver** (volúmenes RWO gp3) y **Amazon EFS CSI Driver** (volúmenes RWX).
+- **AWS Load Balancer Controller**, que crea **Application Load Balancers** a partir de Ingress y **Network Load Balancers** a partir de Services `LoadBalancer`.
+- **Amazon Route 53** para DNS público y privado, y **ACM** para certificados TLS.
+- **AWS Secrets Manager** (credenciales con rotación) y **SSM Parameter Store** (configuración no sensible), sincronizados al clúster con External Secrets Operator.
+- **Amazon RDS for PostgreSQL** Multi-AZ y **Amazon ElastiCache**.
+- **Amazon CloudWatch** (logs y Container Insights), **Amazon Managed Service for Prometheus** y **Grafana**.
+- **AWS Backup** para RDS, EBS y EFS, y **Velero** para los recursos de Kubernetes.
+
+### 3.2 Qué se conserva, qué se reemplaza y qué se moderniza
+
+| Componente on-premise | Destino en AWS | Decisión | Justificación |
+|---|---|---|---|
+| kubeadm control plane | EKS control plane | Reemplazar | Elimina la operación de etcd y las actualizaciones manuales |
+| Workers físicos | MNG + Karpenter (EC2) | Reemplazar | Elasticidad y right-sizing |
+| containerd | containerd (AMIs AL2023 / Bottlerocket) | Conservar | El runtime es el mismo; cambia solo quién lo gestiona |
+| Calico (CNI) | Amazon VPC CNI (+ NetworkPolicies nativas) | Reemplazar | Pods con IP de la VPC e integración con SG y ALB |
+| Deployments frontend/backend | Deployments en EKS | Conservar | Ajustes de imagen, recursos y probes |
+| ingress-nginx | AWS Load Balancer Controller + ALB | Modernizar | Proyecto retirado; ALB administrado con ACM y WAF |
+| F5 / HAProxy | ALB / NLB | Reemplazar | Los crea el controlador a partir de manifiestos |
+| Ceph RBD | EBS gp3 vía CSI | Reemplazar | Bloque administrado con snapshots |
+| NFS | Amazon EFS vía CSI | Reemplazar | RWX administrado multi-AZ |
+| Harbor | Amazon ECR | Reemplazar | Sin operación, integrado con IAM e Inspector |
+| PostgreSQL StatefulSet | Amazon RDS for PostgreSQL | Modernizar (replatform) | HA, backups PITR y parches administrados |
+| Redis StatefulSet | Amazon ElastiCache | Modernizar | Failover automático y sin operación |
+| Secrets (base64) | Secrets Manager + External Secrets | Modernizar | Cifrado con KMS, rotación y auditoría |
+| kube-prometheus-stack | Prometheus agent → AMP + Grafana | Modernizar (parcial) | Conserva PromQL y dashboards; elimina el almacenamiento |
+| GitLab CI + `kubectl apply` | CI (GitLab o GitHub Actions) + Argo CD | Modernizar | GitOps: el pipeline ya no tiene acceso al clúster |
+| BIND interno | Route 53 (zonas privadas) + Resolver | Reemplazar / integrar | Resolución híbrida durante la transición |
+
+### 3.3 La arquitectura híbrida durante la migración
+
+Durante las semanas que dura la migración conviven los dos mundos. Esta etapa intermedia es la más delicada, porque los dos entornos deben poder comunicarse de forma privada y los datos deben fluir en una sola dirección controlada.
+
+<D03 />
+
+Tres principios gobiernan esta fase:
+
+1. **Conectividad privada primero.** Ninguna replicación de datos debe viajar por Internet. Se establece una Site-to-Site VPN (rápida de montar, hasta 1,25 Gbps por túnel estándar o 5 Gbps con túneles de gran ancho de banda) o Direct Connect (enlace dedicado, latencia estable), con rangos de IP que no se solapen.
+2. **Un solo escritor por dato.** Mientras on-premise sea el sistema de registro, AWS solo lee o replica. El cambio de escritor ocurre una sola vez, en el cutover.
+3. **Tráfico gradual y reversible.** Route 53 con registros *weighted* permite mover el 1 %, el 10 % y luego el 100 %, y regresar con un cambio de peso.
+
+<Callout type="warning" title="Rangos de IP que no se solapen">
+Si el datacenter usa `10.0.0.0/8` completo, la VPC no puede usar ningún `10.x`. Revisa también el CIDR de pods de Calico (`192.168.0.0/16`) y el de Services (`10.96.0.0/12`): si una aplicación en EKS necesita alcanzar IPs on-premise, ninguno de esos rangos puede colisionar con la VPC.
+</Callout>
+
+#### Referencias
+
+- [Amazon EKS Best Practices Guide](https://docs.aws.amazon.com/eks/latest/best-practices/introduction.html)
+- [AWS Site-to-Site VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html) · [AWS Direct Connect](https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html)
+- [AWS Well-Architected Framework](https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html)
+
+## 4. Assessment: evaluación de la infraestructura existente
+
+El assessment responde tres preguntas: **qué hay**, **qué depende de qué** y **qué tan difícil es moverlo**. Sin él, el plan de migración se basa en suposiciones y los problemas aparecen en el peor momento: durante el cutover.
+
+### 4.1 Descubrimiento de nodos y versiones
+
+```bash
+# Versión del servidor y de los nodos
+kubectl version
+kubectl get nodes -o wide
+
+# Capacidad y asignación real por nodo (requests/limits vs. capacidad)
+kubectl describe nodes | grep -A 8 "Allocated resources"
+
+# SO, kernel y runtime de cada nodo en formato tabla
+kubectl get nodes -o custom-columns=\
+NAME:.metadata.name,\
+OS:.status.nodeInfo.osImage,\
+KERNEL:.status.nodeInfo.kernelVersion,\
+RUNTIME:.status.nodeInfo.containerRuntimeVersion,\
+KUBELET:.status.nodeInfo.kubeletVersion
+```
+
+`-o custom-columns` permite extraer cualquier campo del objeto con rutas JSONPath. Es más legible que `-o yaml` cuando se recorren decenas de nodos.
+
+### 4.2 Inventario de namespaces y workloads
+
+```bash
+# Namespaces con sus labels (sirven para identificar equipos/dueños)
+kubectl get namespaces --show-labels
+
+# Todos los workloads del clúster
+kubectl get deploy,sts,ds,cronjob,job -A -o wide
+
+# Recursos "olvidados": Services, Ingress, PVC, ConfigMaps, Secrets por namespace
+for ns in $(kubectl get ns -o jsonpath='{.items[*].metadata.name}'); do
+  echo "== $ns"
+  kubectl get svc,ing,pvc,cm,secret -n "$ns" --no-headers 2>/dev/null | wc -l
+done
+```
+
+Un script más completo genera un CSV con lo que se necesita para la matriz de evaluación:
+
+```bash
+#!/usr/bin/env bash
+# scripts/inventory-workloads.sh — inventario de workloads a CSV
+# Requiere: kubectl con acceso de lectura al clúster y jq.
+set -euo pipefail
+
+echo "namespace,kind,name,replicas,images,cpu_requests,mem_requests,pvcs,service_account"
+for kind in deployment statefulset daemonset; do
+  kubectl get "$kind" -A -o json | jq -r --arg kind "$kind" '
+    .items[] |
+    [
+      .metadata.namespace,
+      $kind,
+      .metadata.name,
+      (.spec.replicas // "n/a"),
+      ([.spec.template.spec.containers[].image] | join(" ")),
+      ([.spec.template.spec.containers[].resources.requests.cpu // "none"] | join(" ")),
+      ([.spec.template.spec.containers[].resources.requests.memory // "none"] | join(" ")),
+      ([.spec.template.spec.volumes[]? | select(.persistentVolumeClaim) | .persistentVolumeClaim.claimName] | join(" ")),
+      (.spec.template.spec.serviceAccountName // "default")
+    ] | @csv'
+done
+```
+
+### 4.3 Consumo real de CPU y memoria
+
+Los `requests` declarados suelen estar muy lejos del consumo real. Para dimensionar los nodos en AWS se usa el **consumo observado**, no lo declarado:
+
+```bash
+# Consumo instantáneo (requiere metrics-server)
+kubectl top nodes
+kubectl top pods -A --sort-by=memory | head -30
+```
+
+Para decisiones de capacidad usa percentiles de 2 a 4 semanas desde Prometheus:
+
+```text
+# CPU p95 por workload (cores) en los últimos 14 días
+quantile_over_time(0.95,
+  sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=""}[5m]))[14d:5m]
+)
+
+# Memoria working set máxima por contenedor en 14 días (bytes)
+max_over_time(container_memory_working_set_bytes{container!=""}[14d])
+```
+
+### 4.4 Almacenamiento y Persistent Volumes
+
+```bash
+# StorageClasses, su provisioner y cuál es la default
+kubectl get storageclass
+
+# Todos los PV con capacidad, modo de acceso, clase y PVC asociado
+kubectl get pv -o custom-columns=\
+NAME:.metadata.name,\
+CAP:.spec.capacity.storage,\
+MODES:.spec.accessModes,\
+CLASS:.spec.storageClassName,\
+CLAIM_NS:.spec.claimRef.namespace,\
+CLAIM:.spec.claimRef.name,\
+RECLAIM:.spec.persistentVolumeReclaimPolicy
+
+# PV de tipo local, hostPath o NFS "a mano" (requieren tratamiento especial)
+kubectl get pv -o json | jq -r '.items[] |
+  select(.spec.local or .spec.hostPath or .spec.nfs) |
+  "\(.metadata.name)\t\(.spec.claimRef.namespace)/\(.spec.claimRef.name)"'
+```
+
+Mide también el **uso real** dentro de cada volumen, no solo la capacidad aprovisionada. Por ejemplo: `kubectl exec -n acme-data postgresql-0 -- df -h /var/lib/postgresql/data`.
+
+### 4.5 Networking y dependencias
+
+```bash
+# Services por tipo (NodePort y LoadBalancer requieren rediseño)
+kubectl get svc -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,TYPE:.spec.type,PORTS:.spec.ports[*].port
+
+# Ingress, hosts y clase
+kubectl get ingress -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,CLASS:.spec.ingressClassName,HOSTS:.spec.rules[*].host
+
+# NetworkPolicies (y políticas propias de Calico, que no son portables)
+kubectl get networkpolicy -A
+kubectl get globalnetworkpolicies.crd.projectcalico.org 2>/dev/null || true
+
+# Pods con hostNetwork, hostPort o privileged (riesgos y bloqueos en EKS)
+kubectl get pods -A -o json | jq -r '.items[] |
+  select(.spec.hostNetwork == true
+    or any(.spec.containers[]; .securityContext.privileged == true)
+    or any(.spec.containers[].ports[]?; .hostPort != null)) |
+  "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+Las **dependencias entre microservicios** se descubren con tres fuentes complementarias:
+
+1. **Configuración.** Busca hostnames y URLs en ConfigMaps y variables de entorno, por ejemplo con `kubectl get cm -A -o yaml | grep -Eo '[a-z0-9.-]+\.(svc|acme\.local)[:0-9]*' | sort -u`.
+2. **Tráfico real.** Usa los flow logs de Calico, métricas de un service mesh si existe, o `conntrack` y `tcpdump` en los nodos durante una ventana representativa.
+3. **Entrevistas** con los equipos dueños. Ninguna herramienta descubre el cron mensual que llama a un FTP de un proveedor.
+
+Las **dependencias externas** (LDAP, SMTP, un SFTP de un banco, APIs con IP allowlisting) son críticas: si un proveedor solo acepta la IP pública del datacenter, tras la migración el tráfico saldrá por la IP elástica del NAT Gateway y habrá que actualizar esa allowlist con semanas de anticipación.
+
+### 4.6 APIs obsoletas, CRDs y operadores
+
+Pasar de Kubernetes 1.29 a 1.37 implica cruzar varias versiones. Los manifiestos que usan APIs eliminadas fallarán al aplicarse en el destino.
+
+```bash
+# Pluto: detecta apiVersions deprecadas o eliminadas en manifiestos y releases de Helm
+pluto detect-all-in-cluster --target-versions k8s=v1.37.0
+pluto detect-files -d ./manifests --target-versions k8s=v1.37.0
+
+# kubent (kube-no-trouble): analiza los objetos vivos del clúster
+kubent --target-version 1.37.0
+
+# CRDs instaladas y su versión almacenada
+kubectl get crd -o custom-columns=NAME:.metadata.name,GROUP:.spec.group,VERSIONS:.spec.versions[*].name
+
+# Operadores (suelen vivir en namespaces *-operator o *-system)
+kubectl get deploy -A | grep -Ei 'operator|controller'
+```
+
+Cada CRD representa un componente que hay que reinstalar en el destino, **antes** de restaurar sus recursos. Por cada una, define si se conserva (cert-manager, external-dns), si se reemplaza (los CRDs de Calico, de MetalLB o de un operador de Ceph no tienen sentido en EKS) o si se elimina.
+
+### 4.7 Configuraciones específicas del on-premise
+
+Hay que buscar todo lo que solo existe en el datacenter:
+
+- `nodeSelector`, `affinity` o `tolerations` hacia nombres o labels de nodos físicos (`kubernetes.io/hostname: worker-03`).
+- Volúmenes `hostPath` o `local`.
+- Anotaciones de MetalLB, de F5 (CIS) o de ingress-nginx (`nginx.ingress.kubernetes.io/*`).
+- `imagePullSecrets` hacia `harbor.acme.local`.
+- Certificados emitidos por la CA interna montados como Secrets o ConfigMaps.
+- IPs fijas hardcodeadas en configuraciones.
+
+```bash
+# Ejemplo: encontrar todas las referencias a hostPath y a nombres de nodo
+kubectl get deploy,sts,ds -A -o yaml | grep -nE 'hostPath:|kubernetes.io/hostname' | head
+```
+
+### 4.8 Seguridad y compliance
+
+Documenta los requisitos que condicionan la arquitectura: clasificación de los datos (¿hay datos personales o financieros?), residencia de datos (¿qué regiones están permitidas?), retención de logs (por ejemplo, 1 año para auditoría), cifrado en reposo y en tránsito, segregación de ambientes y quién debe aprobar los cambios en producción.
+
+### 4.9 Matriz de evaluación de aplicaciones
+
+Todo lo anterior se consolida en una **matriz por aplicación**, que es el entregable principal del assessment:
+
+| App | Criticidad | Estado | Datos | Dependencias | Complejidad (1-5) | Estrategia | Oleada |
+|---|---|---|---|---|---|---|---|
+| frontend | Alta | Stateless | — | backend | 1 | Rehost | 1 |
+| backend | Alta | Stateless | — | PostgreSQL, Redis, SMTP, API DIAN | 2 | Replatform (Pod Identity, secrets) | 2 |
+| postgresql | Crítica | Stateful | 180 GiB | backend | 4 | Replatform → RDS | 2 |
+| redis | Media | Caché | 2 GiB (volátil) | backend | 1 | Replatform → ElastiCache | 2 |
+| uploads (NFS) | Media | Archivos | 40 GiB | backend | 2 | Rehost → EFS | 2 |
+| prometheus/grafana | Media | Stateful | 300 GiB TSDB | todas | 2 | Replatform → AMP + Grafana | 1 |
+| report-legacy (CronJob) | Baja | Batch | — | FTP proveedor | 3 | Retire (reemplazado por un nuevo servicio) | — |
+| ldap-sync | Media | Batch | — | AD on-prem | 2 | Retain (se queda on-prem por ahora) | — |
+
+Guarda las salidas de los scripts junto con la matriz en el repositorio (`docs/assessment/`). Así el assessment queda versionado y se puede comparar contra el destino durante la validación.
+
+#### Referencias
+
+- [Kubernetes Deprecated API Migration Guide](https://kubernetes.io/docs/reference/using-api/deprecation-guide/)
+- [Pluto](https://github.com/FairwindsOps/pluto) · [kube-no-trouble](https://github.com/doitintl/kube-no-trouble) · [Popeye](https://github.com/derailed/popeye)
+- [Amazon EKS Kubernetes versions](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html)
+
+## 5. Estrategias de migración
+
+AWS describe las estrategias de migración como las **"7 R"**. Para Kubernetes, seis son relevantes, más una séptima (*Relocate*) que aplica a VMware Cloud on AWS.
+
+### 5.1 Las estrategias
+
+- **Rehost ("lift and shift").** El mismo workload con los cambios mínimos para correr en EKS: StorageClass, registry e Ingress. Útil para aplicaciones stateless y con fechas límite cortas.
+- **Replatform ("lift, tinker and shift").** Se cambia la plataforma sin cambiar el código: PostgreSQL pasa de StatefulSet a RDS, Redis a ElastiCache, Secrets a Secrets Manager. Es la estrategia con **mejor relación esfuerzo/beneficio** en la mayoría de migraciones a EKS.
+- **Refactor / Re-architect.** Se modifica la aplicación para aprovechar la nube: dividir un monolito, adoptar eventos con SQS/EventBridge o hacer el servicio stateless. Tiene el mayor beneficio a largo plazo y el mayor costo y riesgo.
+- **Repurchase.** Se reemplaza la aplicación por un SaaS. Por ejemplo, el Jenkins autogestionado por GitHub Actions o el Keycloak por Amazon Cognito o un IdP SaaS.
+- **Retire.** Se apaga. Todo assessment honesto encuentra entre un 10 y un 20 % de workloads que nadie usa.
+- **Retain.** Se queda on-premise, por ahora o para siempre, por dependencias, latencia o regulación.
+
+### 5.2 Comparación
+
+| Estrategia | Esfuerzo | Costo inicial | Riesgo | Beneficio cloud | Velocidad |
+|---|---|---|---|---|---|
+| Rehost | Bajo | Bajo | Bajo-medio | Bajo | Muy alta |
+| Replatform | Medio | Medio | Medio | Alto | Alta |
+| Refactor | Alto | Alto | Alto | Muy alto | Baja |
+| Repurchase | Medio | Variable (licencias) | Medio | Alto | Media |
+| Retire | Muy bajo | Nulo | Bajo | Ahorro directo | Muy alta |
+| Retain | Nulo | Nulo | Bajo (a corto plazo) | Ninguno | — |
+
+### 5.3 Matriz de decisión por workload
+
+Para cada aplicación, responde en orden:
+
+1. **¿Alguien la usa y genera valor?** Si no: *Retire*.
+2. **¿Tiene una restricción dura para salir del datacenter (latencia, regulación, hardware)?** Si sí: *Retain*.
+3. **¿Existe un SaaS que la reemplace con menos costo total?** Si sí: *Repurchase*.
+4. **¿Es stateful y existe un servicio administrado equivalente (RDS, ElastiCache, MSK, OpenSearch)?** Si sí: *Replatform*.
+5. **¿Tiene problemas estructurales que la nube no resuelve (no escala, acoplamiento extremo) y hay presupuesto?** Si sí: *Refactor*, idealmente **después** de migrar.
+6. En cualquier otro caso: *Rehost*.
+
+<Callout type="tip">
+"Migra primero, moderniza después" suele ser lo correcto. Refactorizar durante la migración multiplica las variables: si algo falla, no sabrás si fue la nueva plataforma o el nuevo código. La excepción son las bases de datos, porque replatformarlas durante la migración evita migrar los datos dos veces.
+</Callout>
+
+### 5.4 Plan por fases y oleadas
+
+<D04 />
+
+Las aplicaciones se agrupan en **oleadas** (*waves*) según su dependencia y su riesgo:
+
+- **Oleada 0 (piloto).** Una aplicación de bajo riesgo pero representativa (con Ingress, un ConfigMap y un Secret), que valida toda la cadena: CI → ECR → Argo CD → EKS → ALB → DNS.
+- **Oleada 1.** La plataforma compartida y las aplicaciones stateless sin datos: observabilidad, frontend y herramientas internas.
+- **Oleada 2.** Aplicaciones con datos, migradas **junto con sus dependencias** (backend + PostgreSQL + Redis + uploads), porque separar un servicio de su base de datos por un túnel VPN agrega latencia en cada consulta.
+- **Oleada 3.** Restos, CronJobs, workloads que dependían de algo de las oleadas anteriores, y el retiro on-premise.
+
+Por cada oleada se definen el **RTO** (cuánto tiempo puede estar caída) y el **RPO** (cuántos datos se pueden perder). Esos dos números determinan la técnica de migración de datos (dump vs. replicación) y la ventana de cutover.
+
+#### Referencias
+
+- [AWS Prescriptive Guidance — Migration strategies](https://docs.aws.amazon.com/prescriptive-guidance/latest/large-migration-guide/migration-strategies.html)
+- [AWS Prescriptive Guidance](https://aws.amazon.com/prescriptive-guidance/)
+
+## 6. Landing Zone: preparación de AWS
+
+Una **Landing Zone** es el entorno AWS base, seguro y multi-cuenta, sobre el que aterrizan los workloads. Construirla antes del clúster evita el error más caro de las migraciones: crear todo en una sola cuenta con permisos de administrador y pretender ordenarlo después.
+
+### 6.1 AWS Organizations y estructura de cuentas
+
+AWS Organizations agrupa cuentas en **Organizational Units (OUs)** y aplica **Service Control Policies (SCPs)**, que son límites máximos de permisos que ni siquiera un administrador de la cuenta puede superar. Para ACME:
+
+```text
+Root (management account: solo billing y Organizations)
+├── OU Security
+│   ├── log-archive       ← CloudTrail organizacional, Config, VPC Flow Logs (S3 inmutable)
+│   └── audit             ← Security Hub, GuardDuty (administrador delegado)
+├── OU Infrastructure
+│   ├── network           ← Transit Gateway, VPN / Direct Connect, Route 53 Resolver
+│   └── shared-services   ← ECR central, pipelines, Terraform state
+├── OU Workloads
+│   ├── acme-dev
+│   ├── acme-staging
+│   └── acme-prod         ← EKS, RDS, ElastiCache de producción
+└── OU Sandbox            ← experimentación con presupuesto limitado
+```
+
+**AWS Control Tower** automatiza esta estructura, con guardrails, Account Factory e IAM Identity Center. Es la opción recomendada si no existe ya una Landing Zone.
+
+| Configuración | Obligatoria | Recomendada | Depende del escenario |
+|---|---|---|---|
+| Cuentas separadas por ambiente (prod aislado) | ✔ | | |
+| CloudTrail organizacional en cuenta de log-archive | ✔ | | |
+| IAM Identity Center (SSO) en lugar de usuarios IAM | ✔ | | |
+| MFA y bloqueo del usuario root | ✔ | | |
+| SCP: denegar regiones no aprobadas | | ✔ | |
+| GuardDuty + Security Hub con administrador delegado | | ✔ | |
+| Control Tower | | ✔ | |
+| Transit Gateway | | | Necesario con muchas VPCs o cuentas |
+| Direct Connect | | | Según volumen de datos y requisitos de latencia |
+
+### 6.2 Red: VPC, subredes, routing y NAT
+
+Diseño de la VPC de producción:
+
+- **CIDR `10.20.0.0/16`** (65 536 IPs) sin solaparse con el datacenter (`10.0.0.0/16`). Con el VPC CNI cada pod consume una IP de la VPC: un clúster con 1 500 pods necesita al menos 1 500 IPs disponibles en las subredes privadas, más margen para los rolling updates.
+- **3 AZs**, porque es el mínimo para que la pérdida de una zona no deje el servicio sin quórum ni sin capacidad.
+- Subredes **públicas `/20`** para ALB y NAT, **privadas `/20`** para nodos y pods, y **de datos `/24`** para RDS y ElastiCache.
+- **Un NAT Gateway por AZ**: si se usa uno solo, la caída de esa AZ deja sin salida a Internet a las otras dos, y el tráfico entre AZs hacia el NAT también tiene costo.
+
+```hcl
+# terraform/vpc/main.tf
+terraform {
+  required_version = ">= 1.10"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 6.0" }
+  }
+  backend "s3" {
+    bucket       = "acme-terraform-state-prod"
+    key          = "vpc/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true # bloqueo nativo en S3 (Terraform >= 1.10), sin DynamoDB
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+  default_tags {
+    tags = { Project = "acme-migration", Environment = "prod", ManagedBy = "terraform" }
+  }
+}
+
+locals {
+  cluster_name = "acme-prod"
+  azs          = ["us-east-1a", "us-east-1b", "us-east-1c"]
+}
+
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "~> 6.0"
+
+  name = "acme-prod"
+  cidr = "10.20.0.0/16"
+  azs  = local.azs
+
+  public_subnets   = ["10.20.0.0/20", "10.20.16.0/20", "10.20.32.0/20"]
+  private_subnets  = ["10.20.48.0/20", "10.20.64.0/20", "10.20.80.0/20"]
+  database_subnets = ["10.20.96.0/24", "10.20.97.0/24", "10.20.98.0/24"]
+
+  create_database_subnet_group = true
+
+  enable_nat_gateway     = true
+  single_nat_gateway     = false
+  one_nat_gateway_per_az = true
+
+  enable_dns_hostnames = true
+  enable_dns_support   = true
+
+  # VPN hacia el datacenter: Virtual Private Gateway con propagación de rutas
+  enable_vpn_gateway                 = true
+  propagate_private_route_tables_vgw = true
+
+  # Tags que usan el AWS Load Balancer Controller y Karpenter para descubrir subredes
+  public_subnet_tags = {
+    "kubernetes.io/role/elb" = 1
+  }
+  private_subnet_tags = {
+    "kubernetes.io/role/internal-elb" = 1
+    "karpenter.sh/discovery"          = local.cluster_name
+  }
+
+  # Auditoría de red
+  enable_flow_log                                 = true
+  create_flow_log_cloudwatch_log_group            = true
+  create_flow_log_cloudwatch_iam_role             = true
+  flow_log_cloudwatch_log_group_retention_in_days = 90
+}
+```
+
+<Callout type="cost">
+Cada NAT Gateway cobra por hora y por GB procesado. Con tres AZs el costo fijo se triplica. En **dev y staging** es razonable `single_nat_gateway = true`. En producción, la combinación de VPC endpoints (abajo) y un NAT por AZ reduce el tráfico procesado y el riesgo. AWS también ofrece ahora **NAT Gateways regionales**, que se expanden automáticamente a varias AZs con un solo recurso; evalúa si encajan con tu diseño de rutas antes de elegir entre ambos modelos.
+</Callout>
+
+### 6.3 VPC Endpoints
+
+Los **VPC endpoints** permiten llegar a servicios de AWS sin pasar por el NAT Gateway: el tráfico queda en la red de AWS, es más seguro y no paga procesamiento de NAT. Para EKS, los más importantes son **S3 (Gateway, gratuito)**, `ecr.api`, `ecr.dkr`, `sts`, `logs` y `secretsmanager` (Interface, con costo por hora y AZ).
+
+```hcl
+# terraform/vpc/endpoints.tf
+module "vpc_endpoints" {
+  source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
+  version = "~> 6.0"
+
+  vpc_id = module.vpc.vpc_id
+
+  create_security_group      = true
+  security_group_name_prefix = "acme-prod-vpce-"
+  security_group_rules = {
+    ingress_https = {
+      description = "HTTPS desde la VPC"
+      cidr_blocks = [module.vpc.vpc_cidr_block]
+    }
+  }
+
+  endpoints = {
+    s3 = {
+      service         = "s3"
+      service_type    = "Gateway"
+      route_table_ids = module.vpc.private_route_table_ids
+    }
+    ecr_api        = { service = "ecr.api", private_dns_enabled = true, subnet_ids = module.vpc.private_subnets }
+    ecr_dkr        = { service = "ecr.dkr", private_dns_enabled = true, subnet_ids = module.vpc.private_subnets }
+    sts            = { service = "sts", private_dns_enabled = true, subnet_ids = module.vpc.private_subnets }
+    logs           = { service = "logs", private_dns_enabled = true, subnet_ids = module.vpc.private_subnets }
+    secretsmanager = { service = "secretsmanager", private_dns_enabled = true, subnet_ids = module.vpc.private_subnets }
+  }
+}
+```
+
+<Callout type="info">
+Los nombres de las variables de los módulos cambian entre versiones mayores. Antes de copiar un bloque, revisa las *Inputs* de la versión exacta en el Terraform Registry. Los ejemplos de esta guía corresponden a las versiones indicadas al inicio.
+</Callout>
+
+### 6.4 Conectividad híbrida: VPN Site-to-Site y Direct Connect
+
+| Criterio | Site-to-Site VPN | Direct Connect |
+|---|---|---|
+| Tiempo de puesta en marcha | Horas | Semanas o meses (depende del partner y del circuito) |
+| Ancho de banda | Hasta 1,25 Gbps por túnel estándar o 5 Gbps por túnel de gran ancho de banda (2 túneles por conexión) | 1, 10, 100 Gbps dedicados (o conexiones hosted menores) |
+| Latencia | Variable (Internet) | Estable y baja |
+| Costo | Bajo (por hora + transferencia) | Puerto + transferencia (más barata por GB) |
+| Cifrado | IPsec nativo | No cifrado por defecto (MACsec o VPN sobre DX) |
+| Uso típico en migración | Pilotos, volúmenes moderados, respaldo de DX | Grandes volúmenes de datos o tráfico híbrido sostenido |
+
+Para ACME, con unos 300 GiB de datos, **dos túneles VPN** son suficientes: a 500 Mbps efectivos, 300 GiB se transfieren en unas 1,5 horas, y luego solo se replican los cambios (CDC).
+
+```hcl
+# terraform/vpc/vpn.tf
+resource "aws_customer_gateway" "acme_dc" {
+  bgp_asn    = 65010
+  ip_address = "203.0.113.10" # IP pública del firewall del datacenter
+  type       = "ipsec.1"
+  tags       = { Name = "acme-dc-cgw" }
+}
+
+resource "aws_vpn_connection" "acme_dc" {
+  vpn_gateway_id      = module.vpc.vgw_id
+  customer_gateway_id = aws_customer_gateway.acme_dc.id
+  type                = "ipsec.1"
+  static_routes_only  = true
+  tags                = { Name = "acme-dc-vpn" }
+}
+
+resource "aws_vpn_connection_route" "dc_lan" {
+  vpn_connection_id      = aws_vpn_connection.acme_dc.id
+  destination_cidr_block = "10.0.0.0/16"
+}
+```
+
+Después de aplicar este código, AWS genera la configuración del dispositivo on-premise (Fortinet, Palo Alto, pfSense, Cisco…), que se descarga desde la consola de VPN. Para conectar varias VPCs y cuentas, reemplaza el VGW por un **Transit Gateway** en la cuenta `network`, compartido con AWS RAM.
+
+### 6.5 DNS híbrido
+
+Durante la migración, los pods en EKS deben resolver `*.acme.local` (on-premise) y los servidores on-premise deben resolver los nombres privados de AWS. **Route 53 VPC Resolver** (antes llamado Route 53 Resolver) lo resuelve con endpoints:
+
+- **Outbound endpoint + forwarding rule**: las consultas `acme.local` desde la VPC se reenvían al BIND on-premise.
+- **Inbound endpoint**: BIND reenvía `aws.acme.internal` (zona privada de Route 53) hacia la VPC.
+
+```hcl
+# terraform/vpc/dns.tf
+resource "aws_security_group" "resolver" {
+  name_prefix = "acme-resolver-"
+  vpc_id      = module.vpc.vpc_id
+  egress {
+    from_port   = 53
+    to_port     = 53
+    protocol    = "udp"
+    cidr_blocks = ["10.0.0.0/16"]
+  }
+  egress {
+    from_port   = 53
+    to_port     = 53
+    protocol    = "tcp"
+    cidr_blocks = ["10.0.0.0/16"]
+  }
+}
+
+resource "aws_route53_resolver_endpoint" "outbound" {
+  name               = "acme-outbound"
+  direction          = "OUTBOUND"
+  security_group_ids = [aws_security_group.resolver.id]
+  ip_address { subnet_id = module.vpc.private_subnets[0] }
+  ip_address { subnet_id = module.vpc.private_subnets[1] }
+}
+
+resource "aws_route53_resolver_rule" "acme_local" {
+  domain_name          = "acme.local"
+  name                 = "forward-acme-local"
+  rule_type            = "FORWARD"
+  resolver_endpoint_id = aws_route53_resolver_endpoint.outbound.id
+  target_ip { ip = "10.0.0.53" }
+  target_ip { ip = "10.0.0.54" }
+}
+
+resource "aws_route53_resolver_rule_association" "acme_local" {
+  resolver_rule_id = aws_route53_resolver_rule.acme_local.id
+  vpc_id           = module.vpc.vpc_id
+}
+```
+
+### 6.6 Certificados, secretos, logging y auditoría
+
+- **TLS público**: **AWS Certificate Manager (ACM)** emite certificados gratuitos para el ALB, validados por DNS en Route 53 y renovados automáticamente. Los certificados de ACM no se pueden exportar a los pods; para TLS dentro del clúster usa **cert-manager**.
+- **Secretos**: **AWS Secrets Manager** para credenciales (con rotación nativa para RDS) y **SSM Parameter Store** para configuración. Las claves las gestiona **AWS KMS** con CMKs por dominio (`alias/acme-prod-data`, `alias/acme-prod-eks`).
+- **Logging y auditoría**: CloudTrail organizacional (inmutable en log-archive, con Object Lock), AWS Config con reglas de conformidad, VPC Flow Logs y los **logs del control plane de EKS** (`api`, `audit`, `authenticator`) enviados a CloudWatch Logs.
+
+#### Referencias
+
+- [AWS Control Tower](https://docs.aws.amazon.com/controltower/latest/userguide/what-is-control-tower.html) · [AWS Organizations](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_introduction.html)
+- [terraform-aws-modules/vpc](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/latest)
+- [AWS PrivateLink y VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html)
+- [Route 53 VPC Resolver](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver.html)
+
+## 7. Construcción del nuevo clúster Amazon EKS
+
+### 7.1 Prerrequisitos y herramientas
+
+| Herramienta | Uso | Verificación |
+|---|---|---|
+| AWS CLI v2 | Autenticación y operaciones en AWS | `aws --version` |
+| kubectl | Cliente de Kubernetes (±1 versión menor del clúster) | `kubectl version --client` |
+| eksctl | Creación rápida de clústeres (labs) y utilidades | `eksctl version` |
+| Terraform ≥ 1.10 | Infraestructura como código | `terraform version` |
+| Helm 3 | Instalación de controladores y apps | `helm version` |
+
+```bash
+# macOS (Homebrew)
+brew install awscli kubernetes-cli eksctl helm
+brew tap hashicorp/tap && brew install hashicorp/tap/terraform
+
+# Autenticación recomendada: IAM Identity Center (SSO), sin access keys de larga duración
+aws configure sso --profile acme-prod
+aws sso login --profile acme-prod
+export AWS_PROFILE=acme-prod
+aws sts get-caller-identity   # confirma cuenta y rol antes de crear nada
+
+# Versiones de Kubernetes disponibles en EKS y su estado de soporte
+aws eks describe-cluster-versions --region us-east-1 \
+  --query 'clusterVersions[].{version:clusterVersion,status:versionStatus,endOfStandard:endOfStandardSupportDate}' \
+  --output table
+```
+
+### 7.2 Opción A (laboratorio): eksctl
+
+**eksctl** crea un clúster completo con un archivo. Es ideal para aprender y para laboratorios, pero no gestiona el resto de la infraestructura (RDS, VPN, IAM) como lo hace Terraform.
+
+```yaml
+# lab/eksctl-cluster.yaml — Ejemplo didáctico
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: acme-lab
+  region: us-east-1
+  version: "1.37"
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: eks-pod-identity-agent
+managedNodeGroups:
+  - name: system
+    instanceType: m7i.large
+    amiFamily: AmazonLinux2023
+    minSize: 2
+    maxSize: 4
+    desiredCapacity: 2
+    privateNetworking: true
+```
+
+```bash
+eksctl create cluster -f lab/eksctl-cluster.yaml   # unos 15-20 minutos
+```
+
+<Callout type="danger">
+`eksctl delete cluster -f lab/eksctl-cluster.yaml` elimina el clúster, sus node groups y la VPC que eksctl haya creado. Los volúmenes EBS creados dinámicamente por PVCs con `reclaimPolicy: Retain` y los load balancers huérfanos pueden quedar facturando: revísalos después de borrar.
+</Callout>
+
+### 7.3 Opción B (producción): Terraform
+
+```hcl
+# terraform/eks/main.tf — Configuración recomendada para producción
+module "eks" {
+  source  = "terraform-aws-modules/eks/aws"
+  version = "~> 21.0"
+
+  name               = "acme-prod"
+  kubernetes_version = "1.37"
+
+  # API privada; el acceso administrativo llega por VPN o un bastión con SSM
+  endpoint_public_access  = false
+  endpoint_private_access = true
+
+  vpc_id     = data.terraform_remote_state.vpc.outputs.vpc_id
+  subnet_ids = data.terraform_remote_state.vpc.outputs.private_subnets
+
+  # Logs del control plane a CloudWatch
+  enabled_log_types = ["api", "audit", "authenticator"]
+
+  # Acceso: modo API (Access Entries). El creador queda como admin solo para el bootstrap.
+  authentication_mode                      = "API"
+  enable_cluster_creator_admin_permissions = true
+  access_entries = {
+    platform_admins = {
+      principal_arn = "arn:aws:iam::111122223333:role/AWSReservedSSO_PlatformAdmins_abc123"
+      policy_associations = {
+        admin = {
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+          access_scope = { type = "cluster" }
+        }
+      }
+    }
+    developers_readonly = {
+      principal_arn = "arn:aws:iam::111122223333:role/AWSReservedSSO_Developers_def456"
+      policy_associations = {
+        view = {
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
+          access_scope = { type = "namespace", namespaces = ["acme-frontend", "acme-backend"] }
+        }
+      }
+    }
+  }
+
+  # Add-ons administrados por EKS
+  addons = {
+    vpc-cni = {
+      before_compute = true
+      configuration_values = jsonencode({
+        enableNetworkPolicy = "true"
+        env = { ENABLE_PREFIX_DELEGATION = "true" }
+      })
+    }
+    eks-pod-identity-agent = { before_compute = true }
+    kube-proxy             = {}
+    coredns                = {}
+    aws-ebs-csi-driver     = {}
+    aws-efs-csi-driver     = {}
+  }
+
+  # Node group para componentes de sistema (Karpenter, CoreDNS, controladores)
+  eks_managed_node_groups = {
+    system = {
+      ami_type       = "AL2023_x86_64_STANDARD"
+      instance_types = ["m7i.large"]
+      min_size       = 3
+      max_size       = 5
+      desired_size   = 3
+      labels         = { "acme.io/pool" = "system" }
+    }
+  }
+
+  # Karpenter descubre el security group de nodos por esta tag
+  node_security_group_tags = { "karpenter.sh/discovery" = "acme-prod" }
+}
+
+# Identidades IAM para los add-ons y controladores (EKS Pod Identity)
+module "ebs_csi_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 2.0"
+
+  name                      = "acme-prod-ebs-csi"
+  attach_aws_ebs_csi_policy = true
+  associations = {
+    this = {
+      cluster_name    = module.eks.cluster_name
+      namespace       = "kube-system"
+      service_account = "ebs-csi-controller-sa"
+    }
+  }
+}
+
+module "efs_csi_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 2.0"
+
+  name                      = "acme-prod-efs-csi"
+  attach_aws_efs_csi_policy = true
+  associations = {
+    this = {
+      cluster_name    = module.eks.cluster_name
+      namespace       = "kube-system"
+      service_account = "efs-csi-controller-sa"
+    }
+  }
+}
+
+module "lbc_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 2.0"
+
+  name                            = "acme-prod-aws-lbc"
+  attach_aws_lb_controller_policy = true
+
+  # LBC 3.7 añadió un permiso que la política incluida en el módulo aún no trae
+  # (verificado en nov. 2026). Compara siempre con docs/install/iam_policy.json del controlador.
+  attach_custom_policy = true
+  policy_statements = [{
+    sid       = "LBCv37SecurityGroupQuota"
+    actions   = ["ec2:ValidateSecurityGroupQuotasForInterface"]
+    resources = ["*"]
+  }]
+
+  associations = {
+    this = {
+      cluster_name    = module.eks.cluster_name
+      namespace       = "kube-system"
+      service_account = "aws-load-balancer-controller"
+    }
+  }
+}
+```
+
+```bash
+cd terraform/eks
+terraform init
+terraform plan -out tfplan      # revisa el plan: ¿cuántos recursos se crean? ¿alguno se destruye?
+terraform apply tfplan
+
+aws eks update-kubeconfig --name acme-prod --region us-east-1 --alias acme-prod
+kubectl get nodes -L acme.io/pool,topology.kubernetes.io/zone
+```
+
+**Decisiones explicadas:**
+
+- **`authentication_mode = "API"`**: las identidades IAM se registran como **Access Entries** gestionadas por la API de EKS, en lugar del ConfigMap `aws-auth`, que era frágil porque un error de sintaxis podía dejar a todos fuera del clúster.
+- **AL2023**: las AMIs de EKS basadas en Amazon Linux 2 ya no se publican para las versiones actuales de Kubernetes. Usa AL2023 o Bottlerocket.
+- **Endpoint privado**: reduce la superficie de ataque. Para un laboratorio puedes usar `endpoint_public_access = true` restringido con `endpoint_public_access_cidrs = ["TU_IP/32"]`.
+
+### 7.4 Identidad de pods: EKS Pod Identity vs. IRSA
+
+Un pod que necesita leer de S3 o de Secrets Manager **no debe recibir access keys**. Hay dos mecanismos para darle credenciales temporales:
+
+| | EKS Pod Identity | IRSA (IAM Roles for Service Accounts) |
+|---|---|---|
+| Configuración | Asociación `cluster + namespace + serviceaccount → role` vía API de EKS | Proveedor OIDC por clúster + anotación en la ServiceAccount + trust policy por clúster |
+| Trust policy del rol | Genérica (`pods.eks.amazonaws.com`), reutilizable entre clústeres | Atada al OIDC issuer de cada clúster |
+| Requisito en el clúster | Add-on `eks-pod-identity-agent` | Ninguno (webhook incluido en EKS) |
+| Portabilidad | Solo EKS | EKS y otros (cualquier clúster con OIDC) |
+| Recomendación | **Por defecto en EKS** | Si se necesita compatibilidad con clústeres no-EKS o SDKs muy antiguos |
+
+Trust policy de un rol para Pod Identity:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "pods.eks.amazonaws.com" },
+      "Action": ["sts:AssumeRole", "sts:TagSession"]
+    }
+  ]
+}
+```
+
+```bash
+# Asociar el rol del backend a su ServiceAccount
+aws eks create-pod-identity-association \
+  --cluster-name acme-prod \
+  --namespace acme-backend \
+  --service-account backend \
+  --role-arn arn:aws:iam::111122223333:role/acme-prod-backend
+
+aws eks list-pod-identity-associations --cluster-name acme-prod --output table
+```
+
+### 7.5 Add-ons esenciales
+
+- **Amazon VPC CNI**: asigna a cada pod una IP de la subred. Con `ENABLE_PREFIX_DELEGATION` asigna bloques `/28` por ENI, lo que multiplica la densidad de pods por nodo. Con `enableNetworkPolicy` aplica las NetworkPolicies estándar de Kubernetes con eBPF.
+- **CoreDNS**: DNS del clúster (`*.svc.cluster.local`). Escálalo según el número de nodos y considera NodeLocal DNSCache en clústeres grandes.
+- **kube-proxy**: programa las reglas de los Services en cada nodo (iptables o IPVS).
+- **EBS CSI Driver**: volúmenes de bloque RWO.
+- **EFS CSI Driver**: volúmenes de archivos RWX.
+
+```bash
+# Versiones compatibles de un add-on para la versión del clúster
+aws eks describe-addon-versions --addon-name vpc-cni --kubernetes-version 1.37 \
+  --query 'addons[].addonVersions[0:3].addonVersion'
+
+# Estado de los add-ons instalados
+aws eks list-addons --cluster-name acme-prod
+kubectl get pods -n kube-system
+```
+
+StorageClasses del destino:
+
+```yaml
+# platform/storage/storageclasses.yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+  # kmsKeyId: arn:aws:kms:us-east-1:111122223333:key/...   # CMK propia (recomendado en prod)
+volumeBindingMode: WaitForFirstConsumer  # crea el volumen en la AZ donde se programa el pod
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: efs-sc
+provisioner: efs.csi.aws.com
+parameters:
+  provisioningMode: efs-ap          # un Access Point por PVC
+  fileSystemId: fs-0123456789abcdef0
+  directoryPerms: "700"
+```
+
+<Callout type="warning" title="EBS es zonal">
+Un volumen EBS existe en una sola AZ. Un pod de StatefulSet con un PVC en `us-east-1a` **solo** puede programarse en nodos de `us-east-1a`. Si esa AZ se queda sin capacidad, el pod queda en `Pending`. Por eso las bases de datos van a RDS Multi-AZ y no a un StatefulSet con EBS.
+</Callout>
+
+### 7.6 AWS Load Balancer Controller
+
+```bash
+helm repo add eks https://aws.github.io/eks-charts
+helm repo update eks
+
+VPC_ID=$(aws eks describe-cluster --name acme-prod \
+  --query 'cluster.resourcesVpcConfig.vpcId' --output text)
+
+helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+  --namespace kube-system \
+  --set clusterName=acme-prod \
+  --set region=us-east-1 \
+  --set vpcId="$VPC_ID" \
+  --set serviceAccount.create=true \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set replicaCount=2
+
+kubectl -n kube-system rollout status deploy/aws-load-balancer-controller
+```
+
+El nombre de la ServiceAccount coincide con la asociación de Pod Identity creada en Terraform (`lbc_pod_identity`). Sin esa asociación, el controlador arranca pero falla al llamar a la API de ELB con errores `AccessDenied`.
+
+`helm upgrade` **no actualiza los CRDs** del controlador. En cada actualización, aplica primero los CRDs publicados (`kubectl apply -k "github.com/aws/eks-charts/stable/aws-load-balancer-controller/crds?ref=master"`) y revisa en las notas de la versión si la política IAM cambió.
+
+### 7.7 Escalado de nodos: Cluster Autoscaler vs. Karpenter
+
+| | Cluster Autoscaler | Karpenter |
+|---|---|---|
+| Modelo | Ajusta el tamaño de Auto Scaling Groups existentes | Crea instancias EC2 directamente según los pods pendientes |
+| Tipos de instancia | Fijos por node group | Elige entre decenas de tipos (incluido Spot) en cada decisión |
+| Velocidad | Minutos (depende del ASG) | Generalmente más rápido (lanza la instancia directamente) |
+| Consolidación | Limitada (scale-down de nodos vacíos o infrautilizados) | Reemplaza nodos por otros más baratos o los elimina |
+| Complejidad | Baja | Media (NodePools, EC2NodeClass, interrupciones de Spot) |
+
+Para ACME se elige **Karpenter** para las aplicaciones y un **Managed Node Group** pequeño para el sistema. El submódulo de Terraform crea la cola SQS de interrupciones, el rol IAM de los nodos y la asociación Pod Identity:
+
+```hcl
+# terraform/eks/karpenter.tf
+module "karpenter" {
+  source  = "terraform-aws-modules/eks/aws//modules/karpenter"
+  version = "~> 21.0"
+
+  cluster_name = module.eks.cluster_name
+
+  # Nombre fijo del rol de nodos: lo referencia el EC2NodeClass
+  node_iam_role_name            = "KarpenterNode-acme-prod"
+  node_iam_role_use_name_prefix = false
+
+  # Permite gestionar los nodos por SSM Session Manager, sin SSH
+  node_iam_role_additional_policies = {
+    AmazonSSMManagedInstanceCore = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  }
+}
+
+output "karpenter_queue_name" { value = module.karpenter.queue_name }
+output "karpenter_node_role"  { value = module.karpenter.node_iam_role_name }
+```
+
+```bash
+export KARPENTER_VERSION="1.15.3"   # última estable a nov. 2026; revisa las releases en karpenter.sh
+
+helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
+  --version "${KARPENTER_VERSION}" \
+  --namespace kube-system \
+  --set settings.clusterName=acme-prod \
+  --set settings.interruptionQueue="$(terraform -chdir=terraform/eks output -raw karpenter_queue_name)" \
+  --set controller.resources.requests.cpu=1 \
+  --set controller.resources.requests.memory=1Gi \
+  --wait
+```
+
+```yaml
+# platform/karpenter/nodepool-apps.yaml
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  role: "KarpenterNode-acme-prod"     # node_iam_role_name del módulo de Terraform
+  amiSelectorTerms:
+    - alias: al2023@latest            # en producción fija una versión: al2023@vAAAAMMDD
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: acme-prod
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: acme-prod
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: apps
+spec:
+  template:
+    metadata:
+      labels:
+        acme.io/pool: apps
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+      expireAfter: 720h               # recicla nodos cada 30 días (parches de AMI)
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand", "spot"]
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["c", "m", "r"]
+        - key: karpenter.k8s.aws/instance-generation
+          operator: Gt
+          values: ["5"]
+  limits:
+    cpu: "200"
+    memory: 800Gi
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1m
+```
+
+<Callout type="tip">
+Si en el futuro prefieres no operar Karpenter ni los add-ons de nodos, **EKS Auto Mode** delega en AWS el aprovisionamiento de nodos (basado en Karpenter), el balanceo de carga, el almacenamiento en bloque y la red de pods. Tiene un recargo sobre el precio de EC2 y menos control fino. Evalúalo para clústeres nuevos o equipos pequeños.
+</Callout>
+
+### 7.8 Metrics Server
+
+Metrics Server alimenta `kubectl top` y el **Horizontal Pod Autoscaler**. También está disponible como add-on de la comunidad en EKS; con Helm:
+
+```bash
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system
+kubectl top nodes
+```
+
+#### Referencias
+
+- [terraform-aws-modules/eks](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/latest) · [eks-pod-identity](https://registry.terraform.io/modules/terraform-aws-modules/eks-pod-identity/aws/latest)
+- [EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) · [IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) · [Access Entries](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html)
+- [Amazon EBS CSI](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html) · [Amazon EFS CSI](https://docs.aws.amazon.com/eks/latest/userguide/efs-csi.html)
+- [AWS Load Balancer Controller](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/) · [Karpenter](https://karpenter.sh/docs/) · [Cluster Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler)
+- [eksctl](https://eksctl.io/) · [Instalar kubectl](https://kubernetes.io/docs/tasks/tools/) · [Instalar AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
+
+## 8. Migración de imágenes de contenedores
+
+<D05 />
+
+### 8.1 Registries de origen y destino
+
+- **Docker Registry (distribution).** Registry mínimo sin UI ni RBAC. Se lista con la API `/v2/_catalog`.
+- **Harbor.** Registry empresarial de la CNCF, con proyectos, RBAC, escaneo, firmas y **reglas de replicación**, que incluyen Amazon ECR como destino.
+- **Amazon ECR.** Registry administrado, integrado con IAM, cifrado con KMS, con escaneo básico o *enhanced* (Amazon Inspector), lifecycle policies, replicación entre regiones y cuentas, y *pull through cache* para registries públicos.
+
+### 8.2 Inventario de imágenes en uso
+
+Migra las imágenes **que realmente se usan**, no los 4 000 tags históricos de Harbor:
+
+```bash
+# Imágenes de containers e initContainers de todos los pods, sin duplicados
+kubectl get pods -A -o jsonpath='{range .items[*]}{range .spec.initContainers[*]}{.image}{"\n"}{end}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' \
+  | sort -u | tee images-in-use.txt
+
+# Solo las de Harbor, sin el prefijo del registry → proyecto/repositorio:tag
+grep '^harbor.acme.local/' images-in-use.txt | sed 's#^harbor.acme.local/##' > images.txt
+```
+
+Suma también los tags de las **últimas N versiones** de cada aplicación, necesarios para hacer rollback, y las imágenes referenciadas en Helm charts y CronJobs que no estaban corriendo al momento del inventario.
+
+### 8.3 Autenticación y creación de repositorios
+
+```bash
+AWS_REGION=us-east-1
+AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+ECR="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+# Login de Docker en ECR (el token dura 12 horas)
+aws ecr get-login-password --region "$AWS_REGION" \
+  | docker login --username AWS --password-stdin "$ECR"
+
+# Repositorio con tags inmutables, escaneo y cifrado KMS
+aws ecr create-repository \
+  --repository-name acme/backend \
+  --image-tag-mutability IMMUTABLE \
+  --image-scanning-configuration scanOnPush=true \
+  --encryption-configuration encryptionType=KMS \
+  --region "$AWS_REGION"
+```
+
+- `--image-tag-mutability IMMUTABLE` impide sobrescribir un tag existente: `1.8.2` siempre apuntará al mismo digest. Es fundamental para que un rollback sea confiable.
+- `encryptionType=KMS` cifra con una clave de KMS administrada por AWS, o con una CMK si se agrega `kmsKey=...`.
+
+En producción, los repositorios se crean con Terraform (`aws_ecr_repository`, junto con `aws_ecr_lifecycle_policy`) y no a mano.
+
+### 8.4 Método didáctico: docker pull, tag y push
+
+```bash
+docker pull harbor.acme.local/acme/backend:1.8.2
+docker tag  harbor.acme.local/acme/backend:1.8.2 "$ECR/acme/backend:1.8.2"
+docker push "$ECR/acme/backend:1.8.2"
+```
+
+<Callout type="warning" title="Por qué no usar docker pull/push en una migración real">
+`docker pull` descarga **una sola plataforma**, la del host. Si la imagen original era un *manifest list* multi-arquitectura (`linux/amd64` + `linux/arm64`), lo que se publica en ECR es solo una variante y el digest cambia. Además, descomprime y recomprime las capas en el disco local. Para migrar, usa herramientas que copien registry a registry sin alterar el contenido.
+</Callout>
+
+### 8.5 Método recomendado: crane o skopeo
+
+`crane` (de go-containerregistry) y `skopeo` copian manifiestos y capas directamente entre registries, **preservan los manifest lists** y mantienen el mismo digest.
+
+```bash
+# crane: copia todas las plataformas por defecto
+crane copy harbor.acme.local/acme/backend:1.8.2 "$ECR/acme/backend:1.8.2"
+
+# skopeo: --all copia el manifest list completo (sin --all, solo la plataforma actual)
+skopeo copy --all \
+  docker://harbor.acme.local/acme/backend:1.8.2 \
+  docker://"$ECR"/acme/backend:1.8.2
+```
+
+Script completo, idempotente y con verificación de integridad:
+
+```bash
+#!/usr/bin/env bash
+# migration/registry/migrate-images.sh
+# Uso: HARBOR_USER=... HARBOR_PASSWORD=... ./migrate-images.sh images.txt
+# images.txt: una referencia por línea, formato proyecto/repositorio:tag
+set -euo pipefail
+
+SRC_REGISTRY="harbor.acme.local"
+AWS_REGION="${AWS_REGION:-us-east-1}"
+AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+DST_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+IMAGES_FILE="${1:-images.txt}"
+
+crane auth login "$SRC_REGISTRY" -u "$HARBOR_USER" -p "$HARBOR_PASSWORD"
+aws ecr get-login-password --region "$AWS_REGION" \
+  | crane auth login "$DST_REGISTRY" -u AWS --password-stdin
+
+ensure_repo() {
+  local repo="$1"
+  if ! aws ecr describe-repositories --repository-names "$repo" --region "$AWS_REGION" >/dev/null 2>&1; then
+    aws ecr create-repository --repository-name "$repo" --region "$AWS_REGION" \
+      --image-tag-mutability IMMUTABLE \
+      --image-scanning-configuration scanOnPush=true \
+      --encryption-configuration encryptionType=KMS >/dev/null
+    echo "Repositorio creado: $repo"
+  fi
+}
+
+while IFS= read -r ref; do
+  [[ -z "$ref" || "$ref" == \#* ]] && continue
+  repo="${ref%:*}"
+  tag="${ref##*:}"
+  src="${SRC_REGISTRY}/${ref}"
+  dst="${DST_REGISTRY}/${repo}:${tag}"
+
+  ensure_repo "$repo"
+
+  if crane digest "$dst" >/dev/null 2>&1; then
+    echo "SKIP  $dst (ya existe)"
+    continue
+  fi
+
+  crane copy "$src" "$dst"
+
+  src_digest="$(crane digest "$src")"
+  dst_digest="$(crane digest "$dst")"
+  if [[ "$src_digest" == "$dst_digest" ]]; then
+    echo "OK    $ref  $dst_digest"
+  else
+    echo "ERROR digest distinto en $ref: $src_digest != $dst_digest" >&2
+    exit 1
+  fi
+done < "$IMAGES_FILE"
+```
+
+### 8.6 Alternativa: replicación desde Harbor
+
+Harbor puede **empujar** imágenes a ECR con una regla de replicación: se registra un *endpoint* de tipo "AWS ECR" con credenciales de un rol o usuario con permisos de push, y se define un filtro por proyecto o tag con un disparador manual, programado o por evento. Es útil cuando los equipos siguen publicando en Harbor durante la migración y ECR debe mantenerse sincronizado hasta el cutover.
+
+### 8.7 Escaneo, tags, versionado e integridad
+
+```bash
+# Escaneo continuo con Amazon Inspector (enhanced scanning) para todo el registry
+aws inspector2 enable --resource-types ECR
+aws ecr put-registry-scanning-configuration --scan-type ENHANCED \
+  --rules '[{"scanFrequency":"CONTINUOUS_SCAN","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
+
+# Hallazgos de una imagen
+aws ecr describe-image-scan-findings --repository-name acme/backend --image-id imageTag=1.8.2
+```
+
+Lifecycle policy para no acumular imágenes sin uso:
+
+```json
+{
+  "rules": [
+    {
+      "rulePriority": 1,
+      "description": "Eliminar imágenes sin tag después de 7 días",
+      "selection": { "tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 7 },
+      "action": { "type": "expire" }
+    },
+    {
+      "rulePriority": 2,
+      "description": "Conservar las últimas 50 versiones de release",
+      "selection": { "tagStatus": "tagged", "tagPrefixList": ["v", "1.", "2."], "countType": "imageCountMoreThan", "countNumber": 50 },
+      "action": { "type": "expire" }
+    }
+  ]
+}
+```
+
+**Buenas prácticas de tags y versionado:**
+
+- Tags **semánticos** (`1.8.2`) para los releases y el **SHA del commit** (`git-3f9c2a1`) para los builds de CI. Nunca despliegues `latest` en producción.
+- En los manifiestos de producción, referencia la imagen **por digest** (`acme/backend@sha256:...`) o usa tags inmutables. Así lo que se probó es exactamente lo que se despliega.
+- Si las imágenes están **firmadas** con cosign o Notation, las firmas son artefactos separados en el registry y hay que copiarlas también (`cosign copy` o crane con los tags de firma), además de reconfigurar la verificación en el clúster destino.
+- Para imágenes públicas (Docker Hub, Quay, registry.k8s.io), configura **ECR pull through cache**: evitas los límites de descargas y cachea en tu cuenta lo que usas.
+
+#### Referencias
+
+- [Amazon ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) · [Image scanning](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning.html)
+- [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) · [skopeo](https://github.com/containers/skopeo)
+- [Harbor — Configuring replication](https://goharbor.io/docs/main/administration/configuring-replication/)
+
+## 9. Migración de recursos Kubernetes
+
+### 9.1 Qué hacer con cada tipo de recurso
+
+| Recurso | Tratamiento en la migración | Diferencia clave en EKS |
+|---|---|---|
+| Namespaces | Se recrean con labels de Pod Security Admission | Labels `pod-security.kubernetes.io/enforce` |
+| Deployments | Se migran cambiando imagen, recursos y afinidad | Imagen en ECR, sin `imagePullSecrets`, `topologySpreadConstraints` por zona |
+| StatefulSets | Se migran solo si siguen en el clúster; las bases de datos pasan a RDS | `storageClassName: gp3`; EBS es zonal |
+| DaemonSets | Revisar uno por uno: los de infraestructura (Calico, node-exporter, fluentd) **no** se migran | Los reemplazan add-ons de EKS u observabilidad administrada |
+| Services | ClusterIP sin cambios; NodePort y LoadBalancer se rediseñan | `type: LoadBalancer` crea un NLB vía AWS LBC |
+| Ingress | Se reescriben de `nginx` a `alb` | Anotaciones `alb.ingress.kubernetes.io/*` |
+| ConfigMaps | Se migran; revisar hostnames e IPs on-premise | Endpoints de RDS y ElastiCache |
+| Secrets | **No** se copian en texto plano: se crean en Secrets Manager | External Secrets Operator los sincroniza |
+| ServiceAccounts | Se migran; se agregan asociaciones de Pod Identity | Sin anotaciones (Pod Identity) o con `eks.amazonaws.com/role-arn` (IRSA) |
+| RBAC | Roles y Bindings se migran; los grupos pasan a Access Entries | Los usuarios de IAM se mapean a grupos de Kubernetes con Access Entries |
+| NetworkPolicies | Las estándar se migran; las de Calico (`projectcalico.org`) se convierten | El VPC CNI aplica NetworkPolicies estándar |
+| Jobs | Los completados **no** se migran | — |
+| CronJobs | Se migran **suspendidos** y se activan en el cutover | Evita ejecuciones duplicadas en origen y destino |
+| CRDs | Se instalan con el chart del operador **antes** que sus recursos | Versiones compatibles con Kubernetes 1.37 |
+| Custom controllers | Se reinstalan con su chart; revisar permisos IAM | Pod Identity para los que llaman a AWS |
+| Helm releases | Se reinstalan desde el chart y los values versionados | Values por entorno (`values-eks.yaml`) |
+
+### 9.2 Tres enfoques para migrar los manifiestos
+
+**1. Manifiestos YAML exportados del clúster.** Se exporta lo que hay (`kubectl get -o yaml`), se limpia y se aplica en el destino.
+
+```bash
+# Exportar y limpiar campos generados por el clúster (requiere yq v4)
+kubectl get deploy,sts,svc,cm,sa,role,rolebinding,ing,networkpolicy,cronjob \
+  -n acme-backend -o yaml \
+| yq 'del(
+    .items[].metadata.managedFields,
+    .items[].metadata.uid,
+    .items[].metadata.resourceVersion,
+    .items[].metadata.creationTimestamp,
+    .items[].metadata.generation,
+    .items[].metadata.annotations."kubectl.kubernetes.io/last-applied-configuration",
+    .items[].metadata.annotations."deployment.kubernetes.io/revision",
+    .items[].status,
+    (.items[] | select(.kind == "Service") | .spec.clusterIP),
+    (.items[] | select(.kind == "Service") | .spec.clusterIPs)
+  )' > export/acme-backend.yaml
+```
+
+- *Ventajas*: rápido y no requiere tener el código fuente de los manifiestos.
+- *Desventajas*: arrastra todo, incluida la deriva manual (cambios hechos con `kubectl edit` que nadie documentó), y el resultado no es mantenible.
+- *Cuándo usarlo*: cuando no existe un repositorio de manifiestos, como punto de partida para **crear** uno.
+
+**2. Helm y Kustomize desde Git.** Los manifiestos viven en Git y cada entorno es una variante (*overlay*) o un archivo de values.
+
+- *Ventajas*: reproducible, revisable en pull requests y base directa para GitOps.
+- *Desventajas*: requiere que el repositorio refleje la realidad. Si hubo deriva, primero hay que reconciliarla.
+- *Cuándo usarlo*: **siempre como destino final**. Es el enfoque elegido para ACME.
+
+**3. Velero.** Respalda los objetos del clúster (y opcionalmente los volúmenes) en S3 y los restaura en otro clúster.
+
+- *Ventajas*: copia fiel del estado, incluidos recursos que nadie tiene en Git, y migra datos de volúmenes con File System Backup.
+- *Desventajas*: restaura también lo que no debería existir en EKS (anotaciones de nginx, StorageClasses de Ceph) si no se filtra, y no transforma los manifiestos salvo con plugins y mapeos.
+- *Cuándo usarlo*: para workloads sin manifiestos en Git, para migrar datos de volúmenes no transaccionales y como **red de seguridad** (backup completo antes del cutover).
+
+| Criterio | YAML exportado | Helm/Kustomize + Git | Velero |
+|---|---|---|---|
+| Fidelidad al estado actual | Alta | Depende de la deriva | Muy alta |
+| Mantenibilidad posterior | Baja | Muy alta | Baja (es un backup) |
+| Transformaciones on-prem → EKS | Manuales (yq) | Overlays y values | ConfigMaps de mapeo, plugins |
+| Migra datos de PV | No | No | Sí (FSB / snapshots) |
+| Encaja con GitOps | No | Sí | No |
+
+### 9.3 Antes y después: Deployment
+
+```yaml
+# ANTES — on-premise
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: acme-backend
+spec:
+  replicas: 4
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      imagePullSecrets:
+        - name: harbor-pull
+      nodeSelector:
+        kubernetes.io/hostname: worker-02          # atado a un servidor físico
+      containers:
+        - name: backend
+          image: harbor.acme.local/acme/backend:1.8.2
+          envFrom:
+            - secretRef: { name: backend-db }      # contraseña en un Secret base64
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgresql.acme-data.svc:5432/acme
+            - name: SPRING_DATA_REDIS_HOST
+              value: redis.acme-data.svc
+```
+
+```yaml
+# DESPUÉS — Amazon EKS
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: acme-backend
+spec:
+  replicas: 3                                       # el HPA gestiona el resto
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      serviceAccountName: backend                   # Pod Identity → rol IAM del backend
+      topologySpreadConstraints:                    # repartir réplicas entre AZs
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: backend }
+      nodeSelector:
+        acme.io/pool: apps                          # NodePool de Karpenter
+      containers:
+        - name: backend
+          image: 111122223333.dkr.ecr.us-east-1.amazonaws.com/acme/backend:1.8.2
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { memory: 1Gi }
+          envFrom:
+            - secretRef: { name: backend-db }       # creado por External Secrets desde Secrets Manager
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://acme-prod.cluster-abc123.us-east-1.rds.amazonaws.com:5432/acme?sslmode=require
+            - name: SPRING_DATA_REDIS_HOST
+              value: master.acme-prod-cache.abc123.use1.cache.amazonaws.com
+            - name: SPRING_DATA_REDIS_SSL_ENABLED
+              value: "true"
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+```
+
+<Callout type="tip">
+Las imágenes alojadas en ECR **no** necesitan `imagePullSecrets`: el kubelet usa el rol IAM del nodo para autenticarse en ECR. Si el nodo no tiene la política de lectura de ECR, verás `ImagePullBackOff` con un error 403 (ver capítulo 19).
+</Callout>
+
+### 9.4 Antes y después: Ingress
+
+```yaml
+# ANTES — ingress-nginx
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: acme-frontend
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [app.acme.local]
+      secretName: app-tls                          # certificado de la CA interna
+  rules:
+    - host: app.acme.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: backend, port: { number: 8080 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: frontend, port: { number: 80 } } }
+```
+
+```yaml
+# DESPUÉS — AWS Load Balancer Controller (ALB)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: acme-frontend
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/group.name: acme-public          # varios Ingress comparten un ALB
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:111122223333:certificate/1a2b3c4d-...
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  ingressClassName: alb
+  rules:
+    - host: app.acme.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: backend, port: { number: 8080 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: frontend, port: { number: 80 } } }
+```
+
+Un Ingress solo puede apuntar a Services de su propio namespace. Si el backend vive en `acme-backend`, crea un segundo Ingress en ese namespace con el mismo `alb.ingress.kubernetes.io/group.name`: el controlador combina ambos en **un único ALB** con reglas ordenadas (puedes controlar la precedencia con `alb.ingress.kubernetes.io/group.order`).
+
+### 9.5 Kustomize: un solo base, dos destinos
+
+```text
+workloads/backend/
+├── base/
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   ├── serviceaccount.yaml
+│   └── kustomization.yaml
+└── overlays/
+    ├── onprem/
+    │   └── kustomization.yaml     # Harbor, ceph-rbd, ingress nginx
+    └── eks-prod/
+        ├── kustomization.yaml     # ECR, gp3, ALB, ExternalSecret
+        ├── externalsecret.yaml
+        └── patch-topology.yaml
+```
+
+```yaml
+# workloads/backend/overlays/eks-prod/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: acme-backend
+resources:
+  - ../../base
+  - externalsecret.yaml
+images:
+  - name: harbor.acme.local/acme/backend
+    newName: 111122223333.dkr.ecr.us-east-1.amazonaws.com/acme/backend
+    newTag: "1.8.2"
+patches:
+  - path: patch-topology.yaml
+  - target: { kind: Deployment, name: backend }
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/imagePullSecrets
+```
+
+```bash
+# Ver el resultado final antes de aplicar (y compararlo con el on-premise)
+kubectl kustomize workloads/backend/overlays/eks-prod
+diff <(kubectl kustomize workloads/backend/overlays/onprem) \
+     <(kubectl kustomize workloads/backend/overlays/eks-prod)
+```
+
+### 9.6 Orden de aplicación
+
+El orden importa porque los recursos dependen unos de otros:
+
+1. CRDs y operadores (cert-manager, External Secrets, Argo CD).
+2. Namespaces con sus labels de seguridad.
+3. ServiceAccounts, Roles y RoleBindings; asociaciones de Pod Identity.
+4. ConfigMaps, `SecretStore` y `ExternalSecret`.
+5. PVCs (con StorageClasses `gp3` o `efs-sc` ya creadas).
+6. Services.
+7. Deployments y StatefulSets.
+8. Ingress y HPAs.
+9. CronJobs (suspendidos hasta el cutover).
+
+```bash
+# CronJobs del destino creados en pausa
+kubectl patch cronjob report-daily -n acme-backend -p '{"spec":{"suspend":true}}'
+```
+
+#### Referencias
+
+- [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) · [Helm](https://helm.sh/docs/)
+- [AWS LBC — Ingress annotations](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/ingress/annotations/)
+- [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+
+## 10. Backup y restore con Velero
+
+### 10.1 Qué es Velero y cómo funciona
+
+**Velero** es una herramienta open source para respaldar, restaurar y migrar recursos de Kubernetes y sus volúmenes. Funciona **dentro** del clúster y guarda los backups en almacenamiento de objetos (S3 o compatible).
+
+<D06 />
+
+**Componentes:**
+
+- **Servidor Velero** (Deployment en el namespace `velero`): reconcilia los CRDs `Backup`, `Restore`, `Schedule`, `BackupStorageLocation` (BSL) y `VolumeSnapshotLocation` (VSL).
+- **Plugins** (initContainers del servidor): el plugin de AWS (`velero-plugin-for-aws`) implementa el almacenamiento en S3 y los snapshots de EBS. El soporte CSI viene integrado en las versiones recientes de Velero.
+- **node-agent** (DaemonSet): lee y escribe los archivos de los volúmenes de los pods. Lo usan *File System Backup* y *CSI Snapshot Data Movement*, con **Kopia** como motor de subida (deduplicación, compresión y cifrado). Desde Velero 1.19, la ruta de Restic se eliminó por completo: Kopia es el único motor de File System Backup.
+- **CLI `velero`**: crea y consulta backups y restores. Internamente crea objetos CRD.
+
+**Tres formas de respaldar volúmenes:**
+
+| Método | Cómo funciona | Portable entre proveedores | Consistencia |
+|---|---|---|---|
+| Snapshots nativos (VSL) | Snapshot del proveedor (p. ej. EBS) | **No**: un snapshot de Ceph no se restaura en EBS | Crash-consistent |
+| CSI Snapshot Data Movement (`--snapshot-move-data`) | Snapshot CSI + copia de sus datos a S3 con Kopia | **Sí** | Crash-consistent (punto en el tiempo) |
+| File System Backup (FSB) | El node-agent lee los archivos del volumen montado en un pod en ejecución | **Sí** | Ninguna garantía: copia archivos "en vivo" |
+
+Para la migración on-premise → EKS sirven los dos últimos. Si el driver CSI de origen (Ceph RBD, Longhorn) soporta snapshots, **CSI Snapshot Data Movement** es preferible porque copia un punto en el tiempo. Si no, se usa FSB con las aplicaciones detenidas o en modo de solo lectura durante el backup final.
+
+### 10.2 Laboratorio: backup on-premise y restore en EKS
+
+<Callout type="lab">
+Este laboratorio migra los namespaces `acme-frontend` y `acme-backend` y el volumen RWO de `acme-reports`. PostgreSQL **no** se migra con Velero: tiene su propio procedimiento en el capítulo 11.
+</Callout>
+
+**Paso 1. Bucket S3 (en la cuenta de producción).**
+
+```bash
+BUCKET=acme-velero-migration
+aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$BUCKET" \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-encryption --bucket "$BUCKET" \
+  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"alias/acme-velero"}}]}'
+```
+
+**Paso 2. Permisos IAM.** La política mínima, basada en la del repositorio del plugin, para operar solo con S3:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:DeleteObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+      "Resource": "arn:aws:s3:::acme-velero-migration/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::acme-velero-migration"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"],
+      "Resource": "arn:aws:kms:us-east-1:111122223333:key/REEMPLAZAR"
+    }
+  ]
+}
+```
+
+- **On-premise**: el clúster no tiene identidad de AWS, así que se usa un usuario IAM dedicado con esta política y access keys **temporales del proyecto**, que se eliminan al terminar. Como alternativa más robusta, se puede usar *IAM Roles Anywhere*.
+- **EKS**: un rol con esta política, asociado con Pod Identity a la ServiceAccount `velero` del namespace `velero`.
+
+**Paso 3. Instalar Velero en el clúster on-premise.**
+
+```bash
+# Velero 1.19 ↔ plugin AWS 1.15 (matriz de compatibilidad del plugin, nov. 2026)
+# Usa la MISMA versión de Velero en el clúster de origen y en el de destino.
+VELERO_PLUGIN=velero/velero-plugin-for-aws:v1.15.0
+
+cat > credentials-velero <<'EOF'
+[default]
+aws_access_key_id=AKIA...REEMPLAZAR
+aws_secret_access_key=REEMPLAZAR
+EOF
+
+velero install \
+  --provider aws \
+  --plugins "$VELERO_PLUGIN" \
+  --bucket acme-velero-migration \
+  --prefix acme \
+  --backup-location-config region=us-east-1 \
+  --use-volume-snapshots=false \
+  --use-node-agent \
+  --secret-file ./credentials-velero
+
+rm credentials-velero   # no dejes credenciales en disco
+velero backup-location get   # debe mostrar PHASE = Available
+```
+
+- `--use-volume-snapshots=false` desactiva los snapshots nativos, que no son portables.
+- `--use-node-agent` despliega el DaemonSet necesario para FSB y data movement.
+- `--prefix acme` agrupa los backups bajo `s3://acme-velero-migration/acme/`.
+
+**Paso 4. Backup.** Se excluyen los recursos que no deben llegar a EKS (Ingress de nginx, Secrets que vendrán de Secrets Manager) y se respaldan los volúmenes con FSB:
+
+```bash
+velero backup create acme-wave2-rehearsal \
+  --include-namespaces acme-frontend,acme-backend,acme-reports \
+  --exclude-resources ingresses.networking.k8s.io \
+  --default-volumes-to-fs-backup \
+  --wait
+
+velero backup describe acme-wave2-rehearsal --details
+velero backup logs acme-wave2-rehearsal | grep -iE 'error|warn'
+```
+
+Para excluir un volumen concreto de FSB (por ejemplo, un `emptyDir` de caché), anota el pod: `backup.velero.io/backup-volumes-excludes=cache`.
+
+Si la aplicación escribe archivos continuamente, usa **hooks** para obtener una copia consistente:
+
+```yaml
+# Anotaciones en el template del pod
+metadata:
+  annotations:
+    pre.hook.backup.velero.io/container: reports
+    pre.hook.backup.velero.io/command: '["/bin/sh", "-c", "touch /data/.velero-freeze && sync"]'
+    post.hook.backup.velero.io/command: '["/bin/sh", "-c", "rm -f /data/.velero-freeze"]'
+```
+
+**Paso 5. Instalar Velero en EKS** apuntando al **mismo bucket y prefijo**, sin secreto (Pod Identity) y con la BSL en solo lectura para no tocar los backups de origen:
+
+```bash
+aws eks create-pod-identity-association --cluster-name acme-prod \
+  --namespace velero --service-account velero \
+  --role-arn arn:aws:iam::111122223333:role/acme-prod-velero
+
+velero install \
+  --provider aws \
+  --plugins "$VELERO_PLUGIN" \
+  --bucket acme-velero-migration \
+  --prefix acme \
+  --backup-location-config region=us-east-1 \
+  --use-volume-snapshots=false \
+  --use-node-agent \
+  --no-secret \
+  --service-account-name velero
+
+kubectl -n velero patch backupstoragelocation default --type merge \
+  -p '{"spec":{"accessMode":"ReadOnly"}}'
+
+velero backup get   # el backup de on-premise aparece tras la sincronización
+```
+
+**Paso 6. Mapear StorageClasses y modificar recursos.** Velero no "traduce" la plataforma por sí solo; hay que declararle cada transformación:
+
+```yaml
+# migration/velero/change-storage-class.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: change-storage-class-config
+  namespace: velero
+  labels:
+    velero.io/plugin-config: ""
+    velero.io/change-storage-class: RestoreItemAction
+data:
+  ceph-rbd: gp3        # origen: destino
+  nfs-client: efs-sc
+---
+# migration/velero/change-image-name.yaml — reescribe el registry de las imágenes
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: change-image-name-config
+  namespace: velero
+  labels:
+    velero.io/plugin-config: ""
+    velero.io/change-image-name: RestoreItemAction
+data:
+  # "<parte antigua>,<parte nueva>" (el delimitador solo puede ser una coma)
+  harbor-to-ecr: "harbor.acme.local/acme/,111122223333.dkr.ecr.us-east-1.amazonaws.com/acme/"
+```
+
+```yaml
+# migration/velero/restore-modifiers.yaml — Resource Modifiers (parches JSON en el restore)
+version: v1
+resourceModifierRules:
+  - conditions:
+      groupResource: deployments.apps
+      namespaces: ["acme-frontend", "acme-backend", "acme-reports"]
+    patches:
+      - operation: remove
+        path: "/spec/template/spec/imagePullSecrets"
+      - operation: remove
+        path: "/spec/template/spec/nodeSelector"
+```
+
+**Paso 7. Restore.**
+
+```bash
+kubectl apply -f migration/velero/change-storage-class.yaml -f migration/velero/change-image-name.yaml
+kubectl create configmap acme-restore-modifiers -n velero --from-file=migration/velero/restore-modifiers.yaml
+
+velero restore create acme-wave2-rehearsal-restore \
+  --from-backup acme-wave2-rehearsal \
+  --resource-modifier-configmap acme-restore-modifiers \
+  --wait
+
+velero restore describe acme-wave2-rehearsal-restore --details
+kubectl get pvc -A | grep acme-          # storageClass gp3, STATUS Bound
+kubectl get pods -n acme-reports -w      # init container restore-wait hasta que termina la restauración de datos
+```
+
+Con el mapeo de imágenes, los workloads restaurados ya apuntan a ECR. Aun así, en ACME Argo CD (capítulo 15) toma después el control y aplica los manifiestos definitivos desde Git sobre lo restaurado: Velero aporta el estado y los datos, y Git es la fuente de verdad a partir de ese momento.
+
+Para crear el rol IAM de Velero en EKS, el módulo `terraform-aws-modules/eks-pod-identity` incluye `attach_velero_policy`.
+
+### 10.3 Qué requiere un procedimiento especial y qué no se migra
+
+| Elemento | ¿Velero lo migra? | Qué hacer |
+|---|---|---|
+| Deployments, Services, ConfigMaps, SA, RBAC | Sí | Revisar las referencias a la plataforma on-premise |
+| ClusterIP de Services | No (se reasigna) | Sin acción: usa nombres DNS, nunca IPs |
+| Datos de PV no transaccionales | Sí (FSB / data mover) | Mapear StorageClass y detener las escrituras en el backup final |
+| Bases de datos activas | **No de forma consistente** | Replicación nativa o DMS (capítulo 11) |
+| `hostPath` | No | Rediseñar (EBS/EFS) |
+| StorageClasses, CNI, Ingress Controller, CSI | No deberían migrarse | Se reemplazan por los equivalentes de EKS |
+| Load balancers, DNS, certificados de la CA interna | No | ALB/NLB, Route 53 y ACM/cert-manager |
+| Identidad (tokens, kubeconfigs, usuarios) | No | Access Entries y Pod Identity |
+| CRDs y CRs de operadores | Sí, pero el operador debe existir antes | Instalar el operador en una versión compatible y después restaurar |
+
+### 10.4 Troubleshooting de Velero
+
+- **BSL `Unavailable`**: credenciales o región incorrectas, o bucket inexistente. Revisa `kubectl -n velero logs deploy/velero | grep -i backupstoragelocation`.
+- **Backup `PartiallyFailed`**: algún recurso o volumen falló. Ejecuta `velero backup describe NOMBRE --details` y `velero backup logs NOMBRE`.
+- **Pod atascado en `Init:restore-wait`**: el node-agent no corre en ese nodo o falló la restauración del volumen. Revisa `kubectl -n velero get podvolumerestores` y los logs del DaemonSet `node-agent`.
+- **PVC en `Pending` tras el restore**: la StorageClass destino no existe o falta el mapeo. Revisa el ConfigMap `change-storage-class-config`.
+- **Recursos que "no se restauran"**: por defecto Velero **no sobrescribe** objetos existentes. Usa `--existing-resource-policy=update` con cuidado, o borra los objetos en el destino antes de restaurar.
+
+#### Referencias
+
+- [Velero Documentation](https://velero.io/docs/) · [velero-plugin-for-aws (compatibilidad y política IAM)](https://github.com/velero-io/velero-plugin-for-aws)
+- [Velero — File System Backup](https://velero.io/docs/main/file-system-backup/) · [CSI Snapshot Data Movement](https://velero.io/docs/main/csi-snapshot-data-movement/)
+- [Velero — Restore Resource Modifiers](https://velero.io/docs/main/restore-resource-modifiers/)
+
+## 11. Migración de Persistent Volumes y bases de datos
+
+<D07 />
+
+### 11.1 Alternativas por tipo de almacenamiento de origen
+
+| Origen | Contenido típico | Destino recomendado | Método | Limitaciones |
+|---|---|---|---|---|
+| Local PV / `hostPath` | Datos atados a un nodo | EBS gp3 | FSB de Velero o copia vía S3 | No hay snapshot CSI; requiere detener la escritura |
+| NFS (`nfs-client`) | Archivos compartidos RWX | Amazon EFS | **AWS DataSync** (o rsync) | Permisos UID/GID y enlaces simbólicos deben verificarse |
+| Ceph RBD | Bloque RWO | EBS gp3 | CSI data movement o FSB | Snapshots de Ceph no portables |
+| CephFS | Archivos RWX | Amazon EFS | DataSync (montado vía NFS) o FSB | — |
+| Longhorn | Bloque RWO | EBS gp3 | CSI data movement o FSB; Longhorn también exporta backups a S3 (formato propio) | El backup nativo de Longhorn solo restaura en Longhorn |
+| VMware (vSphere CSI / VMDK) | Bloque RWO | EBS gp3 | FSB, o migrar la VM con AWS MGN si el volumen es de una VM | Los VMDK no se montan en EKS |
+| Objetos dentro de un PV (uploads, reportes) | Blobs | **Amazon S3** | DataSync o `aws s3 sync` | Requiere adaptar la aplicación al API de S3 (modernización) |
+
+**Elección entre EBS, EFS y S3:**
+
+- **EBS**: bloque, RWO, una AZ, baja latencia. Para datos de una sola réplica (índices, colas embebidas).
+- **EFS**: archivos NFS, RWX, multi-AZ, elástico, latencia mayor y costo por GB más alto. Para contenido compartido entre réplicas.
+- **S3**: objetos, durabilidad de 11 nueves y el costo más bajo, pero no es un sistema de archivos. Para uploads y artefactos, idealmente accedido por API.
+
+### 11.2 Copia de un volumen a través de S3 (patrón genérico)
+
+Cuando no hay Velero ni DataSync, un patrón simple y auditable es empaquetar el volumen en un Job de origen y descomprimirlo en un Job de destino:
+
+```bash
+# ORIGEN (on-premise): con la app detenida (replicas=0), un pod temporal monta el PVC
+kubectl -n acme-reports run pv-export --restart=Never --image=amazon/aws-cli:latest \
+  --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"reports-data"}}],
+    "containers":[{"name":"c","image":"amazon/aws-cli:latest","command":["sh","-c",
+    "tar -C /data -czf - . | aws s3 cp - s3://acme-velero-migration/raw/reports-data.tar.gz"],
+    "volumeMounts":[{"name":"d","mountPath":"/data"}],
+    "envFrom":[{"secretRef":{"name":"aws-migration-creds"}}]}]}}'
+
+# DESTINO (EKS): Job con Pod Identity que restaura en un PVC gp3 recién creado
+#   aws s3 cp s3://acme-velero-migration/raw/reports-data.tar.gz - | tar -C /data -xzf -
+
+# Verificación: compara el conteo de archivos y los checksums en ambos lados
+#   find /data -type f | wc -l ;  find /data -type f -exec sha256sum {} + | sort | sha256sum
+```
+
+### 11.3 NFS → Amazon EFS con AWS DataSync
+
+**AWS DataSync** copia datos entre almacenamiento on-premise (NFS, SMB, HDFS, almacenamiento de objetos) y servicios de AWS. Usa un **agente** (una VM en VMware, KVM o Hyper-V on-premise) que lee el NFS y envía los datos cifrados y verificados a EFS.
+
+```bash
+# 1. Ubicación de origen: el export NFS on-premise, leído por el agente
+aws datasync create-location-nfs \
+  --server-hostname nfs01.acme.local \
+  --subdirectory /exports/uploads \
+  --on-prem-config AgentArns=arn:aws:datasync:us-east-1:111122223333:agent/agent-0abc123
+
+# 2. Ubicación de destino: el sistema de archivos EFS
+aws datasync create-location-efs \
+  --efs-filesystem-arn arn:aws:elasticfilesystem:us-east-1:111122223333:file-system/fs-0123456789abcdef0 \
+  --subdirectory /uploads \
+  --ec2-config SubnetArn=arn:aws:ec2:us-east-1:111122223333:subnet/subnet-0aaa,SecurityGroupArns=arn:aws:ec2:us-east-1:111122223333:security-group/sg-0bbb
+
+# 3. Tarea con verificación de integridad y conservación de metadatos POSIX
+aws datasync create-task \
+  --source-location-arn arn:aws:datasync:...:location/loc-src \
+  --destination-location-arn arn:aws:datasync:...:location/loc-dst \
+  --name acme-uploads \
+  --options VerifyMode=ONLY_FILES_TRANSFERRED,PreserveDeletedFiles=REMOVE,PosixPermissions=PRESERVE,Uid=INT_VALUE,Gid=INT_VALUE
+
+# 4. Ejecutar: la primera vez copia todo; las siguientes, solo los cambios (incremental)
+aws datasync start-task-execution --task-arn arn:aws:datasync:...:task/task-0ccc
+```
+
+Estrategia: una copia completa días antes, copias incrementales diarias y una **última incremental durante el cutover** con la aplicación en solo lectura. En el pod, el PVC de EFS se monta en la misma ruta que tenía el NFS.
+
+### 11.4 PostgreSQL: por qué copiar el PVC no es suficiente
+
+Copiar los archivos de `PGDATA` mientras PostgreSQL está corriendo produce un **backup inconsistente**: los archivos de datos y el WAL se copian en momentos distintos y el resultado puede no arrancar o, peor, arrancar con datos corruptos de forma silenciosa. Además, no es posible "copiar el disco" hacia Amazon RDS, porque RDS no expone su sistema de archivos. La migración se hace **a nivel lógico**: SQL, replicación o DMS.
+
+<D08 />
+
+### 11.5 Opción 1: pg_dump y pg_restore (downtime = tiempo de dump + restore)
+
+Adecuada para bases pequeñas (pocas decenas de GiB) o cuando se acepta una ventana de mantenimiento.
+
+```bash
+# Desde un host con acceso a ambos (p. ej. un pod en EKS con conectividad VPN)
+export PGPASSWORD=...   # mejor: ~/.pgpass con permisos 600
+
+# Dump en formato directorio, paralelo (4 jobs), consistente (snapshot de una transacción)
+pg_dump -h postgresql.acme.local -U acme_admin -d acme \
+  -Fd -j 4 --no-owner --no-privileges -f /work/acme.dump
+
+# Restore paralelo en RDS
+pg_restore -h acme-prod.abc123.us-east-1.rds.amazonaws.com -U acme_admin -d acme \
+  -j 4 --no-owner --no-privileges /work/acme.dump
+
+# Roles y permisos: se exportan aparte (en RDS no hay superusuario: revisa los ALTER ROLE)
+pg_dumpall -h postgresql.acme.local -U postgres --roles-only --no-role-passwords > roles.sql
+```
+
+- `-Fd -j 4` usa el formato directorio, el único que permite dump paralelo.
+- `--no-owner --no-privileges` evita errores al restaurar objetos cuyo dueño es un rol que no existe en RDS.
+- **RDS no otorga `SUPERUSER`**: el usuario maestro tiene `rds_superuser`. Las extensiones deben estar en la lista soportada por RDS.
+
+### 11.6 Opción 2: replicación lógica nativa (recomendada para ACME)
+
+La **replicación lógica** de PostgreSQL envía los cambios de las tablas (INSERT, UPDATE, DELETE) de un *publisher* a un *subscriber*. Permite copiar la carga inicial y seguir replicando hasta el cutover, incluso **entre versiones mayores** (14 → 16), lo que de paso resuelve la actualización.
+
+**Preparar RDS (Terraform):**
+
+```hcl
+# terraform/data/rds.tf (extracto)
+resource "aws_db_parameter_group" "acme" {
+  name   = "acme-pg16"
+  family = "postgres16"
+
+  parameter {
+    name  = "rds.force_ssl"
+    value = "1"
+  }
+  # Necesario solo si RDS actuará como publisher (replicación inversa para rollback)
+  parameter {
+    name         = "rds.logical_replication"
+    value        = "1"
+    apply_method = "pending-reboot"
+  }
+}
+
+resource "aws_db_instance" "acme" {
+  identifier                  = "acme-prod"
+  engine                      = "postgres"
+  engine_version              = "16"
+  instance_class              = "db.m7g.large"
+  allocated_storage           = 200
+  max_allocated_storage       = 500
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  kms_key_id                  = aws_kms_key.data.arn
+  db_name                     = "acme"
+  username                    = "acme_admin"
+  manage_master_user_password = true # la contraseña vive en Secrets Manager, con rotación
+  multi_az                    = true
+  db_subnet_group_name        = data.terraform_remote_state.vpc.outputs.database_subnet_group_name
+  vpc_security_group_ids      = [aws_security_group.rds.id]
+  parameter_group_name        = aws_db_parameter_group.acme.name
+  backup_retention_period     = 14
+  deletion_protection         = true
+  copy_tags_to_snapshot       = true
+  performance_insights_enabled    = true
+  enabled_cloudwatch_logs_exports = ["postgresql"]
+}
+```
+
+**Preparar el origen (on-premise):**
+
+```ini
+# postgresql.conf (requiere reinicio)
+wal_level = logical
+max_replication_slots = 10
+max_wal_senders = 10
+```
+
+```text
+# pg_hba.conf: permitir la conexión de replicación desde las subredes de datos de AWS
+hostssl  acme  replicator  10.20.96.0/22  scram-sha-256
+```
+
+Como PostgreSQL corre dentro de Kubernetes, RDS debe poder alcanzarlo **por la VPN**. Expón el StatefulSet con un Service accesible desde la red corporativa (un `LoadBalancer` de MetalLB o un `NodePort` restringido por firewall) y abre el puerto 5432 solo desde `10.20.96.0/22`.
+
+**Paso a paso:**
+
+```sql
+-- 1) ORIGEN: usuario de replicación y publicación
+CREATE ROLE replicator WITH LOGIN REPLICATION PASSWORD 'REEMPLAZAR';
+GRANT USAGE ON SCHEMA public TO replicator;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO replicator;
+
+-- Toda tabla necesita PRIMARY KEY (o REPLICA IDENTITY FULL) para replicar UPDATE/DELETE
+SELECT n.nspname, c.relname
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND NOT EXISTS (SELECT 1 FROM pg_constraint p WHERE p.conrelid = c.oid AND p.contype = 'p');
+
+CREATE PUBLICATION acme_pub FOR ALL TABLES;
+```
+
+```bash
+# 2) ESQUEMA en RDS (la replicación lógica NO replica DDL)
+pg_dump -h postgresql.acme.local -U acme_admin -d acme --schema-only --no-owner --no-privileges \
+  | psql -h acme-prod.abc123.us-east-1.rds.amazonaws.com -U acme_admin -d acme
+```
+
+```sql
+-- 3) DESTINO (RDS, con el usuario maestro rds_superuser): suscripción.
+--    Copia la carga inicial y luego aplica los cambios continuamente.
+CREATE SUBSCRIPTION acme_sub
+  CONNECTION 'host=10.0.20.15 port=5432 dbname=acme user=replicator password=REEMPLAZAR sslmode=require'
+  PUBLICATION acme_pub;
+
+-- Estado de la sincronización inicial por tabla: 'r' = ready (en replicación continua)
+SELECT srrelid::regclass AS tabla, srsubstate FROM pg_subscription_rel ORDER BY 2;
+
+-- 4) MONITOREO del lag desde el ORIGEN
+SELECT slot_name, active,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) AS lag
+FROM pg_replication_slots;
+```
+
+<Callout type="warning" title="Lo que la replicación lógica no hace">
+- **No replica DDL.** Congela los cambios de esquema durante la migración o aplícalos en ambos lados.
+- **No replica el valor de las secuencias.** Hay que sincronizarlas en el cutover (abajo).
+- **No replica objetos grandes** (`pg_largeobject`). Revisa si la aplicación los usa.
+- Un slot de replicación inactivo **retiene WAL** en el origen y puede llenar el disco. Monitorea el lag y elimina el slot (`DROP SUBSCRIPTION`) al terminar.
+</Callout>
+
+### 11.7 Opción 3: AWS Database Migration Service (DMS)
+
+**AWS DMS** realiza la carga completa más CDC (*Change Data Capture*) de forma administrada, con monitoreo, reintentos y validación de datos incorporada. Conviene cuando no se quiere gestionar slots y suscripciones a mano, cuando hay muchas bases, o cuando el destino es otro motor (migración heterogénea, con AWS SCT o DMS Schema Conversion).
+
+- **Requisitos del origen PostgreSQL**: `wal_level = logical`, un usuario con permisos de replicación y conectividad desde la instancia de replicación de DMS (o DMS Serverless) hacia el origen.
+- **Esquema**: créalo antes con `pg_dump --schema-only` (como en la opción 2) y configura la tarea con `TargetTablePrepMode: DO_NOTHING`. DMS migra tablas y datos, pero no todos los objetos secundarios (vistas, funciones, triggers).
+
+```json
+{
+  "rules": [
+    {
+      "rule-type": "selection",
+      "rule-id": "1",
+      "rule-name": "public-schema",
+      "object-locator": { "schema-name": "public", "table-name": "%" },
+      "rule-action": "include"
+    }
+  ]
+}
+```
+
+```bash
+aws dms create-replication-task \
+  --replication-task-identifier acme-pg-full-cdc \
+  --source-endpoint-arn arn:aws:dms:us-east-1:111122223333:endpoint:SRC \
+  --target-endpoint-arn arn:aws:dms:us-east-1:111122223333:endpoint:TGT \
+  --replication-instance-arn arn:aws:dms:us-east-1:111122223333:rep:INST \
+  --migration-type full-load-and-cdc \
+  --table-mappings file://table-mappings.json \
+  --replication-task-settings '{"TargetMetadata":{"TargetTablePrepMode":"DO_NOTHING"},"ValidationSettings":{"EnableValidation":true}}'
+```
+
+| Criterio | pg_dump/restore | Replicación lógica nativa | AWS DMS |
+|---|---|---|---|
+| Downtime | Alto (horas para bases grandes) | Minutos | Minutos |
+| Complejidad | Baja | Media | Media |
+| Costo | Ninguno | Ninguno | Instancia de replicación o DMS Serverless |
+| Validación integrada | No | No | Sí |
+| Cambio de versión mayor | Sí | Sí | Sí |
+| Mejor para | Bases pequeñas, dev/staging | Una base PostgreSQL → PostgreSQL | Muchas bases, heterogéneas, equipos que prefieren lo administrado |
+
+**Elección para ACME:** replicación lógica nativa. Es una sola base de 180 GiB, el mismo motor y un equipo con experiencia en PostgreSQL. DMS quedaría como plan B si aparecieran tablas sin clave primaria difíciles de corregir o problemas de rendimiento en la carga inicial.
+
+### 11.8 Validación de consistencia
+
+```sql
+-- Conteo exacto de filas por tabla: ejecutar en origen y destino y comparar
+SELECT format('SELECT %L AS tabla, count(*) FROM %I.%I;', schemaname || '.' || relname, schemaname, relname)
+FROM pg_stat_user_tables ORDER BY 1;
+
+-- Checksum de una tabla (adecuado para tablas de tamaño moderado)
+SELECT md5(string_agg(t::text, '|' ORDER BY t.id)) FROM public.invoices t;
+
+-- Checksum por rango, para tablas grandes (compara por bloques de IDs)
+SELECT id / 100000 AS bloque, md5(string_agg(t::text, '|' ORDER BY t.id))
+FROM public.invoice_lines t GROUP BY 1 ORDER BY 1;
+```
+
+Además de los datos, valida: extensiones (`\dx`), índices, constraints, funciones, triggers, permisos de los roles de aplicación y la **collation**. Un cambio de versión de glibc o ICU entre origen y destino puede alterar el orden de los índices de texto.
+
+### 11.9 Sincronización final y manejo del downtime
+
+1. Poner la aplicación en **modo mantenimiento** o dejarla en solo lectura: `kubectl scale deploy/backend --replicas=0` en origen, o un *feature flag*.
+2. Verificar que no queden conexiones de escritura: `SELECT * FROM pg_stat_activity WHERE datname = 'acme' AND state <> 'idle';`.
+3. Esperar a que el **lag sea 0** (consulta de `pg_replication_slots`).
+4. **Sincronizar las secuencias** en RDS:
+
+```sql
+-- En el ORIGEN: genera los setval para ejecutarlos en el DESTINO
+SELECT format('SELECT setval(%L, %s, true);', schemaname || '.' || sequencename, last_value)
+FROM pg_sequences WHERE last_value IS NOT NULL;
+```
+
+5. Ejecutar las validaciones del punto 11.8.
+6. `ALTER SUBSCRIPTION acme_sub DISABLE;` en RDS y apuntar la aplicación en EKS al endpoint de RDS.
+7. **Rollback preparado**: con `rds.logical_replication = 1`, crear una publicación en RDS y una suscripción en el origen (con `copy_data = false`) para que los cambios hechos en AWS regresen on-premise durante la ventana de rollback.
+
+### 11.10 Redis → Amazon ElastiCache
+
+Primero, una pregunta: **¿qué guarda Redis?**
+
+- **Caché** (lo más común): no se migra. Se crea ElastiCache vacío y la aplicación lo llena con el uso (*warm-up*). Si el arranque en frío es costoso, se puede precalentar con un script que recorra las claves más usadas.
+- **Sesiones**: al cambiar de Redis, los usuarios deben volver a iniciar sesión. Normalmente es aceptable si se comunica; si no, se migran los datos.
+- **Datos persistentes** (colas, contadores, rankings): requieren migración real.
+
+**Opciones para migrar datos:**
+
+1. **Seed desde un archivo RDB**: `redis-cli --rdb dump.rdb` en el origen, se sube a S3 y se crea el clúster de ElastiCache (basado en nodos) indicando ese RDB como origen. Implica perder los cambios posteriores al RDB.
+2. **Online migration de ElastiCache**: replica desde un Valkey o Redis OSS autogestionado hacia un clúster basado en nodos hasta el cutover. Está diseñada para orígenes en **Amazon EC2** y tiene requisitos estrictos: el destino debe tener Multi-AZ y **no** tener cifrado en tránsito, el origen **no** puede tener AUTH habilitado (y necesita `protected-mode no`), y el número de shards y de bases lógicas debe coincidir. Para un Redis on-premise, con contraseña y en un clúster de Kubernetes, no encaja sin cambios: en ACME se descarta.
+3. **Herramientas de replicación de claves** como RIOT (Redis Input/Output Tools), que leen del origen y escriben en el destino, con modo de replicación continua basado en *keyspace notifications*.
+
+**Destino:** ElastiCache ofrece los motores **Valkey** (fork open source de Redis, compatible con el protocolo y con un precio menor) y **Redis OSS**. Para ACME se elige **Valkey** con réplica en otra AZ, failover automático, cifrado en tránsito (TLS) y en reposo, y autenticación con usuarios y ACLs. En la aplicación, Spring Boot solo necesita el nuevo host y `spring.data.redis.ssl.enabled=true`.
+
+#### Referencias
+
+- [PostgreSQL — Logical Replication](https://www.postgresql.org/docs/current/logical-replication.html) · [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html)
+- [AWS DMS — PostgreSQL como origen](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.PostgreSQL.html) · [AWS DMS User Guide](https://docs.aws.amazon.com/dms/latest/userguide/Welcome.html)
+- [AWS DataSync](https://docs.aws.amazon.com/datasync/latest/userguide/what-is-datasync.html)
+- [Amazon RDS for PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html) · [Amazon ElastiCache](https://docs.aws.amazon.com/elasticache/)
+
+## 12. Migración de networking
+
+### 12.1 Pod networking: overlay vs. IPs de la VPC
+
+En el clúster on-premise, **Calico** asigna a los pods IPs de un rango privado (`192.168.0.0/16`) que solo existe dentro del clúster: es una red *overlay* (IP-in-IP o VXLAN). Para llegar a un pod desde fuera hay que pasar por un nodo (NodePort, hostNetwork) o por un balanceador.
+
+En EKS, el **Amazon VPC CNI** asigna a cada pod una **IP real de la subred de la VPC**, adjuntando ENIs secundarias a cada nodo. Las consecuencias son importantes:
+
+- Un ALB o NLB puede enviar tráfico **directamente al pod** (`target-type: ip`), sin NodePort.
+- Los pods son alcanzables desde otras VPCs u on-premise (si las rutas y los Security Groups lo permiten).
+- **Cada pod consume una IP de la VPC.** El número máximo de pods por nodo depende del tipo de instancia (ENIs × IPs por ENI). Con *prefix delegation* el límite sube considerablemente.
+- Si las IPs escasean, se puede agregar un CIDR secundario (por ejemplo, `100.64.0.0/16`) con *custom networking* para los pods.
+
+### 12.2 Services, Ingress y DNS
+
+| Concepto | On-premise (ACME) | Amazon EKS |
+|---|---|---|
+| ClusterIP | kube-proxy con iptables | Igual (kube-proxy administrado como add-on) |
+| NodePort | Usado por F5 para llegar a ingress-nginx | Se evita: el ALB llega directo a los pods |
+| `type: LoadBalancer` | Requiere MetalLB | AWS LBC crea un **NLB** (con anotaciones) |
+| Ingress | ingress-nginx | AWS LBC crea un **ALB** |
+| DNS interno | CoreDNS (`cluster.local`) | Igual; para `acme.local`, Route 53 Resolver |
+| DNS externo | BIND + registros manuales | Route 53 (+ ExternalDNS para automatizar) |
+| NetworkPolicy | Calico | VPC CNI con políticas estándar, o Calico/Cilium si se necesitan CRDs avanzadas |
+| Firewall perimetral | Firewall físico | Security Groups, NACLs, AWS WAF, AWS Network Firewall |
+| Salida a Internet | NAT del firewall corporativo | NAT Gateway por AZ (IP elástica fija) |
+
+<D09 />
+
+### 12.3 Service type LoadBalancer → Network Load Balancer
+
+Para tráfico TCP/UDP no HTTP (por ejemplo, un servicio gRPC sin terminación TLS en el balanceador, o un protocolo propietario):
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: events-gateway
+  namespace: acme-backend
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: external          # lo gestiona el AWS LBC
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal          # solo dentro de la VPC / VPN
+spec:
+  type: LoadBalancer
+  selector: { app: events-gateway }
+  ports:
+    - port: 9443
+      targetPort: 9443
+      protocol: TCP
+```
+
+Sin la anotación `aws-load-balancer-type: external`, el Service lo procesaría el controlador heredado del cloud provider de Kubernetes, que crea balanceadores con un comportamiento distinto. Con el AWS LBC instalado, usa siempre las anotaciones del controlador.
+
+### 12.4 Reemplazar ingress-nginx… o mantenerlo
+
+<Callout type="warning" title="ingress-nginx fue retirado">
+En noviembre de 2025 el proyecto Kubernetes anunció el retiro de **ingress-nginx** (el controlador mantenido por la comunidad en `kubernetes/ingress-nginx`). Hubo mantenimiento *best-effort* solo hasta marzo de 2026; después no hay nuevas versiones ni parches de seguridad. No confundir con el **NGINX Ingress Controller de F5** (`nginx/kubernetes-ingress`), que es un proyecto distinto y sigue mantenido.
+</Callout>
+
+**Cuándo reemplazarlo por ALB (la opción para ACME):**
+
+- La mayoría de las reglas son por host y path, con TLS, redirecciones y health checks: todo esto lo cubren las anotaciones del ALB.
+- Se quiere integrar **ACM** (certificados administrados), **AWS WAF** y **Cognito/OIDC** en el balanceador.
+- Se quiere eliminar una capa: con ALB y `target-type: ip` no hay pods de ingress que escalar ni que parchear.
+
+**Cuándo mantener un controlador NGINX (u otro proxy en el clúster):**
+
+- Se usan funciones que el ALB no ofrece: *snippets* de configuración, reescrituras complejas con regex, rate limiting por clave, autenticación externa muy específica o el streaming TCP de ingress-nginx.
+- Hay cientos de Ingress con anotaciones `nginx.ingress.kubernetes.io/*` y el plazo no permite reescribirlos.
+
+En ese caso, la arquitectura recomendada es **NLB → controlador en el clúster**: un NLB (`target-type: ip`) delante del controlador, que **debe** ser una alternativa mantenida (F5 NGINX Ingress Controller, Traefik, HAProxy, Envoy Gateway o el controlador que elija el equipo), nunca el ingress-nginx retirado. A mediano plazo, conviene converger hacia **Gateway API**, el sucesor de Ingress. El soporte de Gateway API en el AWS Load Balancer Controller es **GA desde la versión 3.0** (ALB para rutas HTTP/gRPC y NLB para rutas L4), y lo soportan también la mayoría de los controladores mencionados.
+
+### 12.5 NetworkPolicies
+
+Las NetworkPolicies estándar (`networking.k8s.io/v1`) se migran sin cambios cuando el VPC CNI tiene habilitado `enableNetworkPolicy`. Las políticas propias de Calico (`GlobalNetworkPolicy`, `NetworkPolicy` de `projectcalico.org`) deben convertirse a políticas estándar o, si se necesitan sus capacidades (políticas globales, reglas por FQDN), instalar Calico o Cilium para el enforcement de políticas.
+
+```yaml
+# Base de cero confianza por namespace: denegar todo el ingreso y permitir explícitamente
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: acme-backend
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-to-backend
+  namespace: acme-backend
+spec:
+  podSelector:
+    matchLabels: { app: backend }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: acme-frontend }
+      ports:
+        - port: 8080
+          protocol: TCP
+```
+
+Con `target-type: ip`, el tráfico del ALB llega a los pods desde las IPs del balanceador en las subredes públicas. Si se aplica *default-deny*, hay que permitir ese origen (bloque CIDR de las subredes públicas) hacia los puertos de los pods expuestos.
+
+### 12.6 Firewall, NAT y VPN
+
+- **Security Groups**: el SG del ALB permite 443 desde `0.0.0.0/0`; el SG de nodos permite el tráfico desde el SG del ALB; el SG de RDS permite 5432 solo desde el SG de nodos. Con **Security Groups for Pods** (`ENABLE_POD_ENI`) se puede restringir RDS a los pods del backend, no a todos los nodos.
+- **IP de salida**: las llamadas salientes de los pods salen por la IP elástica del NAT Gateway de cada AZ. Comunica **esas IPs** a los proveedores que tienen allowlists (bancos, APIs de gobierno) con suficiente anticipación.
+- **VPN**: verifica que las rutas hacia `10.0.0.0/16` se propaguen a las tablas de las subredes privadas y de datos, y que el firewall on-premise permita el tráfico de retorno desde `10.20.0.0/16`.
+
+#### Referencias
+
+- [Amazon VPC CNI](https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html) · [Network policies con VPC CNI](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)
+- [Ingress NGINX Retirement (blog de Kubernetes)](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/)
+- [AWS LBC — Service annotations](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/service/annotations/) · [Gateway API](https://gateway-api.sigs.k8s.io/)
+
+## 13. Seguridad y cumplimiento
+
+La migración es la mejor oportunidad para corregir la deuda de seguridad, porque todo se vuelve a construir. Estos son los controles por capa:
+
+### 13.1 Identidad y acceso: IAM, Access Entries y RBAC
+
+- **Personas**: IAM Identity Center (SSO) → roles por equipo → **Access Entries** con políticas de acceso de EKS (`AmazonEKSClusterAdminPolicy`, `AmazonEKSAdminPolicy`, `AmazonEKSEditPolicy`, `AmazonEKSViewPolicy`) o grupos de Kubernetes ligados a RBAC propio.
+- **Pipelines**: GitHub Actions o GitLab con **OIDC** hacia un rol IAM, sin access keys. Con GitOps, el pipeline **no necesita acceso al clúster**.
+- **Pods**: **EKS Pod Identity** con un rol por aplicación y permisos mínimos.
+- **Least privilege** en la práctica: empieza con permisos limitados a recursos concretos (ARNs, no `*`), usa *IAM Access Analyzer* para generar políticas a partir de la actividad real de CloudTrail y revisa periódicamente los permisos no usados.
+
+```yaml
+# RBAC: los desarrolladores pueden ver y reiniciar despliegues solo en su namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: acme-backend
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+```
+
+### 13.2 Pod Security Standards
+
+Las **Pod Security Standards** (`privileged`, `baseline`, `restricted`) se aplican por namespace con **Pod Security Admission**, integrado en Kubernetes. Reemplazan a las PodSecurityPolicies, eliminadas en la versión 1.25.
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: acme-backend
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+```
+
+`restricted` exige, entre otras cosas, `runAsNonRoot`, `allowPrivilegeEscalation: false`, eliminar todas las *capabilities* y usar el perfil seccomp `RuntimeDefault`. Aplícalo primero en modo `warn` y `audit` para descubrir qué workloads lo incumplen antes de imponerlo con `enforce`.
+
+### 13.3 Gestión de secretos: Secrets Manager, KMS y External Secrets
+
+EKS cifra los datos de la API de Kubernetes (incluidos los Secrets) en etcd con *envelope encryption*, y se puede usar una CMK propia de KMS. Aun así, un Secret de Kubernetes es legible por cualquiera con permiso `get secrets` en el namespace. La práctica recomendada es que **la fuente de verdad sea Secrets Manager** y que el clúster solo tenga una copia sincronizada:
+
+```yaml
+# ClusterSecretStore: External Secrets Operator se autentica con Pod Identity
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: aws-secrets-manager
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: us-east-1
+---
+# ExternalSecret: crea/actualiza el Secret "backend-db" desde Secrets Manager
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backend-db
+  namespace: acme-backend
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  target:
+    name: backend-db
+  data:
+    - secretKey: SPRING_DATASOURCE_USERNAME
+      remoteRef: { key: acme/prod/backend/db, property: username }
+    - secretKey: SPRING_DATASOURCE_PASSWORD
+      remoteRef: { key: acme/prod/backend/db, property: password }
+```
+
+El permiso para leer Secrets Manager lo tiene **External Secrets**, no la aplicación: asocia con Pod Identity un rol a la ServiceAccount del controlador de ESO (el módulo `eks-pod-identity` trae `attach_external_secrets_policy`) y limítalo a los ARNs `acme/prod/*`.
+
+Una alternativa es el **Secrets Store CSI Driver** con el proveedor de AWS (ASCP), que monta los secretos como archivos sin crear objetos Secret. External Secrets es más cómodo cuando las aplicaciones esperan variables de entorno.
+
+### 13.4 TLS en todas partes
+
+- **Borde**: TLS 1.2/1.3 en el ALB con certificados de ACM.
+- **ALB → pods**: si se requiere cifrado extremo a extremo, usa `alb.ingress.kubernetes.io/backend-protocol: HTTPS` con certificados internos (cert-manager).
+- **Datos**: `rds.force_ssl = 1` en RDS, TLS en ElastiCache y `sslmode=require` (o `verify-full` con el bundle de CA de RDS) en la aplicación.
+- **Entre servicios**: si el compliance lo exige, se puede usar mTLS con un service mesh.
+
+### 13.5 Detección, vulnerabilidades y cumplimiento
+
+| Herramienta | Tipo | Qué aporta |
+|---|---|---|
+| **Amazon Inspector** | Servicio AWS | Escaneo continuo de imágenes en ECR y de instancias EC2 |
+| **Trivy** | Open source | Escaneo de imágenes, IaC (Terraform), manifiestos y SBOM en el pipeline (*shift left*) |
+| **Amazon GuardDuty** | Servicio AWS | EKS Protection (análisis de audit logs) y **Runtime Monitoring** (agente en los nodos) |
+| **Falco** | Open source (CNCF) | Detección de comportamiento anómalo en tiempo de ejecución con reglas propias |
+| **AWS CloudTrail** | Servicio AWS | Auditoría de todas las llamadas a la API de AWS (incluidas las de EKS) |
+| **AWS Security Hub** (y Security Hub CSPM) | Servicio AWS | Consolida hallazgos (GuardDuty, Inspector, Config) y evalúa estándares como AWS Foundational Security Best Practices o CIS |
+| **AWS Config** | Servicio AWS | Inventario y reglas de conformidad de la configuración de los recursos |
+
+### 13.6 Errores de seguridad más comunes (y cómo evitarlos)
+
+1. **Access keys en Secrets o en variables de CI.** Usa Pod Identity y OIDC: no debe existir ni una access key de larga duración.
+2. **Endpoint público del clúster abierto a `0.0.0.0/0`.** Hazlo privado o restringe los CIDRs.
+3. **Roles de nodo con permisos de más.** Los pods heredan el rol del nodo si no tienen identidad propia: dale permisos a cada pod con Pod Identity y bloquea el acceso de los pods al IMDS del nodo (`httpPutResponseHopLimit = 1` en el launch template).
+4. **Security Groups con `0.0.0.0/0` hacia bases de datos.** RDS y ElastiCache nunca en subredes públicas ni con acceso abierto.
+5. **Secrets copiados "tal cual" desde on-premise.** Rota **todas** las credenciales durante la migración: asume que las antiguas pudieron haberse filtrado en años de operación.
+6. **Ignorar los logs del control plane.** Activa `audit` y `authenticator` desde el día uno; investigar un incidente sin ellos es imposible.
+7. **Imágenes como root y sin escaneo.** Pod Security `restricted` más Inspector y Trivy en el pipeline.
+
+#### Referencias
+
+- [EKS Best Practices — Security](https://docs.aws.amazon.com/eks/latest/best-practices/security.html)
+- [External Secrets Operator](https://external-secrets.io/) · [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html)
+- [GuardDuty Runtime Monitoring](https://docs.aws.amazon.com/guardduty/latest/ug/runtime-monitoring.html) · [Amazon Inspector](https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html) · [AWS Security Hub](https://docs.aws.amazon.com/securityhub/)
+- [Trivy](https://trivy.dev/) · [Falco](https://falco.org/docs/)
+
+## 14. Observabilidad y monitoreo
+
+### 14.1 Qué conservar y qué integrar
+
+La regla práctica es **conservar los lenguajes y las interfaces** que el equipo ya domina (PromQL, dashboards de Grafana y reglas de Alertmanager) y **delegar el almacenamiento y la operación** a servicios administrados.
+
+| Señal | On-premise (ACME) | En AWS | Decisión |
+|---|---|---|---|
+| Métricas | Prometheus (TSDB local de 300 GiB) | **Amazon Managed Service for Prometheus (AMP)** con remote_write | Conservar PromQL, delegar almacenamiento y HA |
+| Dashboards | Grafana autogestionado | **Amazon Managed Grafana** (o Grafana en el clúster) | Exportar e importar los JSON de dashboards |
+| Alertas | Alertmanager | Alert manager de AMP → SNS → Slack/PagerDuty | Migrar reglas (mismo formato YAML) |
+| Logs | `kubectl logs` y un ELK pequeño | **CloudWatch Logs** vía add-on `amazon-cloudwatch-observability` (Fluent Bit) | Logs centralizados con retención definida |
+| Métricas de infraestructura | node-exporter | **Container Insights** (enhanced observability) | Visión de clúster, nodos y pods sin mantenimiento |
+| Trazas | No existían | **OpenTelemetry** (ADOT) → **AWS X-Ray** | Nueva capacidad, introducida de forma gradual |
+
+<D13 />
+
+### 14.2 Métricas: Prometheus → AMP
+
+Hay dos formas de enviar métricas a AMP:
+
+1. **Recolector en el clúster**: Prometheus en modo *agent* o el **ADOT Collector** hacen scrape y envían con `remote_write` firmado con SigV4 (con Pod Identity).
+2. **Recolector administrado de AMP (*scraper*)**: AWS hace el scrape de los endpoints del clúster sin desplegar nada en él. Es más simple; tiene menos flexibilidad de configuración.
+
+```yaml
+# values.yaml del chart kube-prometheus-stack en modo "agente" hacia AMP (extracto)
+prometheus:
+  serviceAccount:
+    name: amp-ingest            # asociada con Pod Identity a un rol con aps:RemoteWrite
+  prometheusSpec:
+    retention: 2h               # almacenamiento local mínimo: la fuente de verdad es AMP
+    remoteWrite:
+      - url: https://aps-workspaces.us-east-1.amazonaws.com/workspaces/ws-xxxxxxxx/api/v1/remote_write
+        sigv4:
+          region: us-east-1
+        queueConfig:
+          maxSamplesPerSend: 1000
+          capacity: 2500
+```
+
+### 14.3 Logs y Container Insights
+
+```bash
+# Add-on administrado: CloudWatch agent + Fluent Bit + Container Insights
+aws eks create-addon --cluster-name acme-prod --addon-name amazon-cloudwatch-observability
+
+# Retención explícita: sin esto, los logs se guardan para siempre (y se pagan para siempre)
+aws logs put-retention-policy --log-group-name /aws/containerinsights/acme-prod/application --retention-in-days 30
+```
+
+El agente de CloudWatch necesita permisos (la política `CloudWatchAgentServerPolicy`), que se otorgan con Pod Identity a su ServiceAccount.
+
+<Callout type="cost">
+CloudWatch Logs cobra por GB **ingerido**. Un solo servicio con logs en nivel DEBUG puede costar más que el clúster. Antes del cutover, revisa los niveles de log, filtra los health checks en Fluent Bit y define una retención por grupo de logs.
+</Callout>
+
+### 14.4 Trazas distribuidas con OpenTelemetry
+
+**OpenTelemetry** es el estándar de la CNCF para instrumentar trazas, métricas y logs. Para Spring Boot, el agente Java de OpenTelemetry instrumenta HTTP, JDBC y Redis sin cambios de código. El **ADOT Collector** (AWS Distro for OpenTelemetry) recibe las trazas por OTLP y las exporta a X-Ray, o a otro backend compatible con OTLP. Con las trazas, una latencia nueva causada por la migración (por ejemplo, una llamada que sigue cruzando la VPN hacia on-premise) se ve inmediatamente en el mapa de servicios.
+
+### 14.5 Alertas mínimas para el día del cutover
+
+- Tasa de errores 5xx del ALB (`HTTPCode_Target_5XX_Count`) y latencia p95 (`TargetResponseTime`).
+- Pods no `Ready` y reinicios (`kube_pod_container_status_restarts_total`).
+- CPU y conexiones de RDS (`CPUUtilization`, `DatabaseConnections`) y latencia de lectura y escritura.
+- Hits/misses y evictions de ElastiCache (relevante durante el warm-up).
+- Errores de DNS de CoreDNS y throttling de la API de AWS en los controladores.
+
+#### Referencias
+
+- [Amazon Managed Service for Prometheus](https://docs.aws.amazon.com/prometheus/latest/userguide/what-is-Amazon-Managed-Service-Prometheus.html) · [Amazon Managed Grafana](https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html)
+- [CloudWatch Observability add-on](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/install-CloudWatch-Observability-EKS-addon.html)
+- [AWS Distro for OpenTelemetry](https://aws-otel.github.io/) · [OpenTelemetry](https://opentelemetry.io/docs/) · [Fluent Bit](https://docs.fluentbit.io/)
+
+## 15. CI/CD y GitOps
+
+### 15.1 De "push" a "pull"
+
+On-premise, el GitLab de ACME desplegaba con `kubectl apply` usando un `kubeconfig` de administrador guardado como variable de CI. Es un modelo **push**: el pipeline tiene credenciales del clúster y cualquier persona que pueda modificar un pipeline puede modificar producción.
+
+Con **GitOps** el modelo se invierte (**pull**). Un agente dentro del clúster (**Argo CD** o **Flux**) observa un repositorio Git y reconcilia el clúster con lo declarado allí. El pipeline de CI solo construye, prueba, publica la imagen y **actualiza el tag en Git**. Así:
+
+- Git es la fuente de verdad auditable: cada despliegue es un commit, y un rollback es un `git revert`.
+- El pipeline no tiene credenciales del clúster.
+- La deriva (cambios manuales con `kubectl edit`) se detecta y se corrige automáticamente.
+
+<D10 />
+
+| | Argo CD | Flux CD |
+|---|---|---|
+| Interfaz | UI web completa, RBAC y SSO | Principalmente CLI y CRDs (UIs de terceros) |
+| Modelo | `Application` / `ApplicationSet` | `Kustomization` / `HelmRelease` |
+| Multi-clúster | Hub central que gestiona varios clústeres | Un Flux por clúster (o jerarquías) |
+| Elección para ACME | **Sí**: el equipo valora la UI para visualizar la deriva y el estado de sincronización | — |
+
+### 15.2 Confianza OIDC entre GitHub Actions y AWS
+
+```hcl
+# terraform/cicd/github-oidc.tf
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+data "aws_iam_policy_document" "gha_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    # Solo el repositorio acme/backend, rama main, puede asumir este rol
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:acme/backend:ref:refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "gha_ecr_push" {
+  name               = "acme-gha-ecr-push"
+  assume_role_policy = data.aws_iam_policy_document.gha_trust.json
+}
+
+data "aws_iam_policy_document" "ecr_push" {
+  statement {
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    actions = [
+      "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeImages"
+    ]
+    resources = ["arn:aws:ecr:us-east-1:111122223333:repository/acme/backend"]
+  }
+}
+
+resource "aws_iam_role_policy" "gha_ecr_push" {
+  role   = aws_iam_role.gha_ecr_push.id
+  policy = data.aws_iam_policy_document.ecr_push.json
+}
+```
+
+### 15.3 Pipeline completo (GitHub Actions)
+
+El pipeline cumple los 7 pasos: compilar, probar, analizar vulnerabilidades, construir la imagen, publicarla en ECR, actualizar la versión en el repositorio GitOps y desplegar en EKS mediante Argo CD.
+
+```yaml
+# .github/workflows/ci.yaml (repositorio acme/backend)
+name: backend-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write     # necesario para OIDC con AWS
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: acme/backend
+
+jobs:
+  build-test-scan:
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 1. Compilar
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build
+        run: ./mvnw -B -DskipTests package
+
+      # 2. Pruebas
+      - name: Tests
+        run: ./mvnw -B verify
+
+      # 3a. Análisis de dependencias y del Dockerfile (antes de construir)
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@v0.36.0   # en producción, fija por SHA de commit
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      # 4. Construir la imagen
+      - name: Image metadata
+        id: meta
+        run: echo "tag=git-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Docker build
+        run: docker build -t "$ECR_REPOSITORY:${{ steps.meta.outputs.tag }}" .
+
+      # 3b. Escanear la imagen resultante
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.tag }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      # 5. Publicar en ECR (solo en main), con credenciales temporales vía OIDC
+      - name: Configure AWS credentials
+        if: github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::111122223333:role/acme-gha-ecr-push
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to ECR
+        if: github.ref == 'refs/heads/main'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Push
+        if: github.ref == 'refs/heads/main'
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY:${{ steps.meta.outputs.tag }}"
+          docker tag "$ECR_REPOSITORY:${{ steps.meta.outputs.tag }}" "$IMAGE"
+          docker push "$IMAGE"
+
+  # 6. Actualizar la versión en el repositorio GitOps (7. Argo CD despliega)
+  update-gitops:
+    needs: build-test-scan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: acme/platform-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}     # token de un GitHub App con permiso solo de escritura en ese repo
+      - name: Bump image tag
+        run: |
+          cd workloads/backend/overlays/eks-prod
+          kustomize edit set image \
+            harbor.acme.local/acme/backend=111122223333.dkr.ecr.us-east-1.amazonaws.com/acme/backend:${{ needs.build-test-scan.outputs.image_tag }}
+          git config user.name "acme-ci"
+          git config user.email "ci@acme.example"
+          git commit -am "backend: ${{ needs.build-test-scan.outputs.image_tag }}"
+          git push
+```
+
+<Callout type="prod">
+En producción, la actualización del tag en `main` del repositorio GitOps debería pasar por un **pull request con aprobación** (o promoverse automáticamente de staging a prod tras pruebas). Fija las acciones de terceros por **SHA de commit**, no por tag, para evitar ataques a la cadena de suministro.
+</Callout>
+
+**GitLab CI** sigue el mismo patrón: el *ID token* de GitLab (`id_tokens:` en el job) se intercambia por credenciales de AWS con `aws sts assume-role-with-web-identity`, y la etapa final hace commit al repositorio GitOps. **AWS CodeBuild** es una opción cuando se quiere que la compilación corra dentro de la cuenta de AWS (por ejemplo, para acceder a recursos privados de la VPC), y se puede usar como *runner* administrado de GitHub Actions.
+
+### 15.4 Argo CD: instalación y aplicaciones
+
+```bash
+helm repo add argo https://argoproj.github.io/argo-helm
+helm upgrade --install argocd argo/argo-cd \
+  --namespace argocd --create-namespace \
+  --set configs.params."server\.insecure"=true   # TLS termina en el ALB; expón la UI solo por red interna/SSO
+```
+
+```yaml
+# gitops/argocd/apps/backend.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backend-prod
+  namespace: argocd
+spec:
+  project: acme-prod
+  source:
+    repoURL: https://github.com/acme/platform-gitops.git
+    targetRevision: main
+    path: workloads/backend/overlays/eks-prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: acme-backend
+  syncPolicy:
+    automated:
+      prune: true        # elimina del clúster lo que se borra de Git
+      selfHeal: true     # revierte los cambios manuales (deriva)
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+```
+
+El patrón **app of apps** (o un `ApplicationSet` con *generators*) permite que un solo `Application` raíz cree las aplicaciones de todas las oleadas a partir del árbol de directorios del repositorio GitOps.
+
+### 15.5 Terraform en el flujo
+
+La infraestructura sigue su propio ciclo: `terraform plan` en cada pull request (con el plan publicado como comentario) y `terraform apply` tras la aprobación, con estado remoto en S3 y bloqueo nativo. Herramientas como Atlantis o los workflows de HCP Terraform automatizan este flujo. La regla es que **nada de infraestructura se crea a mano en la consola**, ni siquiera "temporalmente".
+
+#### Referencias
+
+- [Argo CD](https://argo-cd.readthedocs.io/en/stable/) · [Flux](https://fluxcd.io/flux/)
+- [aws-actions/configure-aws-credentials](https://github.com/aws-actions/configure-aws-credentials) · [amazon-ecr-login](https://github.com/aws-actions/amazon-ecr-login)
+- [Trivy Action](https://github.com/aquasecurity/trivy-action) · [Terraform Documentation](https://developer.hashicorp.com/terraform/docs)
+
+## 16. Cutover: cambio a producción
+
+El **cutover** es el momento en que AWS pasa a ser el sistema de producción. Todo lo anterior existe para que este paso sea aburrido, predecible y reversible.
+
+<D11 />
+
+### 16.1 Preparación (T−7 días a T−1 día)
+
+- **Congelamiento de despliegues** (*change freeze*): solo correcciones críticas, aplicadas en los dos entornos.
+- **Bajar el TTL** de los registros DNS a 60 segundos al menos una semana antes, para que el cambio de destino se propague rápido (y el rollback también).
+- **Ensayo completo** (*dry-run*) en staging con datos realistas, cronometrando cada paso.
+- **Runbook** con cada paso, su responsable, el tiempo estimado, el comando exacto y el **criterio de rollback**.
+- **Reunión Go/No-Go**: lag de replicación estable en cero, pruebas de carga superadas, alarmas configuradas y responsables disponibles.
+
+### 16.2 Traffic shifting con Route 53
+
+```bash
+# Registro weighted: 90 % on-premise / 10 % AWS (dos registros con el mismo nombre)
+cat > shift-10.json <<'EOF'
+{
+  "Comment": "Cutover ACME: 10% a AWS",
+  "Changes": [
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "app.acme.com", "Type": "A", "SetIdentifier": "aws", "Weight": 10,
+        "AliasTarget": {
+          "HostedZoneId": "Z35SXDOTRQ7X7K",
+          "DNSName": "dualstack.k8s-acmepublic-abc123.us-east-1.elb.amazonaws.com",
+          "EvaluateTargetHealth": true
+        }
+      }
+    },
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "app.acme.com", "Type": "A", "SetIdentifier": "onprem", "Weight": 90,
+        "TTL": 60, "ResourceRecords": [{ "Value": "203.0.113.20" }],
+        "HealthCheckId": "11111111-2222-3333-4444-555555555555"
+      }
+    }
+  ]
+}
+EOF
+aws route53 change-resource-record-sets --hosted-zone-id Z0123456789ABC --change-batch file://shift-10.json
+```
+
+`HostedZoneId` dentro de `AliasTarget` es la zona **del ALB** (fija por región; el valor del ejemplo corresponde a los ALB de us-east-1), no tu zona. `EvaluateTargetHealth` y el health check hacen que Route 53 deje de enviar tráfico a un destino no saludable.
+
+<Callout type="warning" title="El tráfico gradual y las escrituras">
+Repartir tráfico 90/10 **solo es seguro si los dos lados escriben en la misma base de datos**. Si on-premise escribe en PostgreSQL local y AWS en RDS, tendrás dos fuentes de verdad divergentes. Hay dos patrones correctos: (a) mover primero la base de datos (cutover de datos) y hacer que ambos lados escriban en RDS durante el periodo gradual, aceptando la latencia de la VPN para on-premise; o (b) hacer el **canary solo con tráfico de lectura** o con usuarios internos, y un cambio de escritor único y total. ACME usa la opción (a).
+</Callout>
+
+### 16.3 Secuencia del día del cutover (ACME)
+
+1. **T−2 h** · Anuncio de mantenimiento. CronJobs on-premise suspendidos (`suspend: true`).
+2. **T−1 h** · Backend on-premise en modo solo lectura; esperar `lag = 0`; sincronizar secuencias; validación de datos (capítulo 11). Última incremental de DataSync para los uploads.
+3. **T−30 min** · Backend on-premise y backend en EKS reconfigurados para escribir en **RDS**. Suscripción deshabilitada; replicación inversa RDS → on-premise **activada** (para el rollback).
+4. **T0** · Route 53: 10 % hacia el ALB. Smoke tests automatizados (login, emisión de factura, consulta).
+5. **T+15 min** · Si los SLOs se cumplen (errores menores al 1 % y p95 menor a 400 ms): 50 %.
+6. **T+1 h** · 100 % en AWS. CronJobs activados en EKS. On-premise queda en *standby* caliente.
+7. **T+7 d** · Fin del hypercare. Se cierra la ventana de rollback y se desactiva la replicación inversa.
+8. **T+30 d** · Backup final on-premise archivado; retiro del clúster.
+
+### 16.4 Blue/Green y Canary dentro de EKS
+
+Después del cutover, los despliegues normales usan las mismas técnicas a nivel de aplicación:
+
+- **Blue/Green**: dos versiones completas y el ALB cambia de *target group*. Con el AWS LBC se puede hacer con *weighted target groups* en la acción del Ingress (`alb.ingress.kubernetes.io/actions.*`).
+- **Canary**: **Argo Rollouts** o **Flagger** desplazan el tráfico en pasos (5 %, 25 %, 50 %…) y analizan métricas (Prometheus/AMP, CloudWatch) para promover la versión o revertirla automáticamente.
+
+### 16.5 Plan de rollback
+
+| Disparador | Acción | Tiempo esperado |
+|---|---|---|
+| Errores 5xx mayores al 5 % durante 5 min tras un paso de tráfico | Route 53: peso 100 % on-premise | 1-2 min + TTL |
+| Inconsistencia de datos detectada | Detener las escrituras en AWS; replicación inversa al día; escritor = on-premise | 15-30 min |
+| Degradación de rendimiento de RDS | Escalar la instancia (Multi-AZ minimiza la interrupción) o volver a on-premise | 10-30 min |
+| Fallo de un componente de plataforma (DNS, LBC, IAM) | Route 53 → on-premise mientras se corrige | 1-2 min + TTL |
+
+**Regla:** la decisión de rollback la toma una sola persona (el *cutover lead*) según criterios escritos antes del día del cambio, no en medio de la presión.
+
+### 16.6 Checklist de producción
+
+- [ ] Imágenes en ECR verificadas por digest; escaneo sin vulnerabilidades críticas abiertas.
+- [ ] Todos los manifiestos en Git; Argo CD `Synced` y `Healthy` en todas las aplicaciones.
+- [ ] PDBs (`PodDisruptionBudget`) y HPAs configurados en los servicios críticos.
+- [ ] Réplicas distribuidas en 3 AZs (`topologySpreadConstraints`).
+- [ ] RDS Multi-AZ, backups automáticos y PITR verificados; `deletion_protection` activado.
+- [ ] Secretos en Secrets Manager; credenciales antiguas rotadas.
+- [ ] Certificado ACM emitido y asociado; TLS 1.2+ en el ALB.
+- [ ] Allowlists de proveedores actualizadas con las IPs de los NAT Gateways.
+- [ ] Alarmas y dashboards del cutover activos; on-call informado.
+- [ ] TTL de DNS en 60 s; registros weighted preparados y probados en staging.
+- [ ] Runbook ensayado, con tiempos medidos y rollback probado.
+- [ ] Backup completo con Velero del estado del clúster on-premise previo al cutover.
+- [ ] Comunicación a usuarios y clientes enviada.
+
+## 17. Validación posterior a la migración
+
+"Funciona" no es un criterio. La migración es exitosa cuando hay **evidencia** de que se cumplen los requisitos funcionales y no funcionales.
+
+| Validación | Qué demostrar | Herramientas y comandos |
+|---|---|---|
+| Funcional | Los flujos de negocio funcionan de punta a punta | Smoke tests y suites E2E (Playwright, Postman/Newman) contra `app.acme.com` |
+| Infraestructura | Todos los componentes sanos y en su lugar | `kubectl get nodes,pods -A`, `argocd app list`, `aws eks describe-cluster`, Terraform sin deriva (`terraform plan` vacío) |
+| Datos | Mismos datos que el origen al momento del corte | Conteos y checksums (11.8), validación de DMS si se usó, reconciliación de negocio (totales facturados por día) |
+| Rendimiento | Latencias iguales o mejores que on-premise | Comparar p50/p95/p99 del ALB y de las trazas con la línea base del assessment |
+| Carga | Soporta el pico de fin de mes con margen | k6 o Locust simulando 4× el tráfico normal; verificar que Karpenter y el HPA reaccionan |
+| Resiliencia | Tolera la pérdida de pods, nodos y una AZ | AWS Fault Injection Service (acciones sobre pods de EKS e instancias EC2), Chaos Mesh, failover de RDS (`aws rds reboot-db-instance --force-failover`) |
+| Seguridad | Sin exposición indebida ni permisos excesivos | Hallazgos de Security Hub, Inspector y GuardDuty; kube-bench (CIS); revisión de Access Entries y SGs |
+| Backups | Se puede restaurar, no solo respaldar | Restore de RDS a un punto en el tiempo en una instancia nueva; restore de Velero en un clúster de pruebas |
+| Alta disponibilidad | Sin puntos únicos de falla | Réplicas por AZ (`kubectl get pods -o wide`), NAT por AZ, RDS Multi-AZ, ElastiCache con réplica |
+| Observabilidad | Lo que pasa se ve y alerta | Disparar una alerta de prueba; confirmar logs, métricas y trazas de una petición concreta |
+| DR | Se puede recuperar en otra región si el RTO lo exige | Ejercicio documentado: snapshots copiados entre regiones, clúster recreado con Terraform, restore |
+
+```bash
+# Ejemplo de prueba de carga con k6 (escenario de pico de fin de mes)
+k6 run --vus 400 --duration 15m tests/load/month-end.js
+
+# Durante la prueba: observar el escalado
+kubectl get hpa -n acme-backend -w
+kubectl get nodeclaims -w            # nodos que crea Karpenter
+
+# Failover de RDS controlado (en una ventana acordada)
+aws rds reboot-db-instance --db-instance-identifier acme-prod --force-failover
+```
+
+<Callout type="warning">
+Las pruebas de carga y de caos contra producción deben **acordarse y comunicarse**: generan costos (tráfico, escalado) y pueden activar alertas o protecciones del proveedor. Ejecútalas primero en staging con la misma arquitectura.
+</Callout>
+
+#### Referencias
+
+- [Route 53 — Weighted routing](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy-weighted.html)
+- [Argo Rollouts](https://argo-rollouts.readthedocs.io/en/stable/) · [AWS Fault Injection Service](https://docs.aws.amazon.com/fis/latest/userguide/what-is.html) · [k6](https://grafana.com/docs/k6/latest/)
+
+## 18. Optimización y FinOps
+
+Migrar no ahorra dinero por sí solo. El ahorro llega cuando se **paga solo por lo que se usa**, y eso exige medir, asignar y ajustar continuamente.
+
+### 18.1 Qué factores mueven el costo de EKS
+
+1. **Cómputo (EC2)**: normalmente entre el 50 y el 70 % de la factura. Depende del *right-sizing* de los `requests`, del tipo de instancia, de Spot y de los compromisos (Savings Plans).
+2. **Red**: NAT Gateway (por hora y por GB), tráfico entre AZs, salida a Internet y VPC endpoints de interfaz.
+3. **Datos administrados**: RDS (instancia, Multi-AZ y almacenamiento), ElastiCache, EFS (por GB almacenado) y EBS.
+4. **Observabilidad**: ingesta de CloudWatch Logs, métricas personalizadas y muestras de AMP.
+5. **Control plane**: fijo por clúster. Se multiplica por 6 si la versión entra en **soporte extendido**.
+
+### 18.2 Estimación mensual para ACME (ejemplo)
+
+<Callout type="cost" title="Cifras orientativas">
+Precios on-demand de us-east-1 tomados de la AWS Price List API pública en noviembre de 2026 (EKS, EC2, NAT, VPC endpoints, RDS y ElastiCache); el resto son estimaciones de uso. Cambian por región y en el tiempo. Usa la [AWS Pricing Calculator](https://calculator.aws/) con tus volúmenes reales antes de presentar un presupuesto.
+</Callout>
+
+| Componente | Supuesto | USD/mes aprox. |
+|---|---|---|
+| EKS control plane | 1 clúster, soporte estándar | 73 |
+| Node group de sistema | 3 × m7i.large on-demand (USD 0,1008/h) | 220 |
+| Nodos de aplicaciones (Karpenter) | ~6 × m7i.xlarge equivalentes (USD 0,2016/h on-demand), 50 % Spot | 600 |
+| NAT Gateway | 3 × USD 0,045/h + 300 GB × USD 0,045/GB | 115 |
+| ALB | 1 ALB + LCUs moderadas | 35 |
+| VPC endpoints de interfaz | 5 endpoints × 3 AZs × USD 0,01/h | 110 |
+| RDS PostgreSQL | db.m7g.large Multi-AZ (USD 0,337/h) + 200 GB gp3 + backups | 300 |
+| ElastiCache (Valkey) | 2 nodos cache.m7g.large (USD 0,1264/h) | 185 |
+| EBS + EFS | 300 GB gp3 + 50 GB EFS | 40 |
+| S3 (backups de Velero, artefactos) | 1 TB Standard | 25 |
+| CloudWatch (logs + Container Insights) | 150 GB/mes ingeridos, 30 días de retención | 120 |
+| AMP + Managed Grafana | Métricas de 1 clúster + 5 editores | 120 |
+| VPN Site-to-Site | 1 conexión (mientras dure la migración) | 40 |
+| **Total aproximado** | | **≈ 2 000** |
+
+Los porcentajes importan más que el total: el cómputo de aplicaciones, RDS y la red concentran la mayor parte, y ahí se enfocan las optimizaciones.
+
+### 18.3 Palancas de optimización
+
+- **Right-sizing de pods.** Ajusta `requests` al p95 real (capítulo 4.3). El **Vertical Pod Autoscaler** en modo `Off` (solo recomendaciones) es una buena fuente de datos sin riesgo.
+- **Horizontal Pod Autoscaler** para seguir la demanda, combinado con **Karpenter** para que los nodos también sigan la demanda y se consoliden en instancias más baratas.
+- **Spot Instances** para workloads tolerantes a interrupciones (réplicas stateless con PDB). Karpenter diversifica tipos de instancia y gestiona los avisos de interrupción mediante la cola SQS. Ahorros típicos de hasta 70-90 % frente a on-demand, según el tipo y la región.
+- **Graviton (arm64)**: mejor precio/rendimiento si las imágenes son multi-arquitectura. Agrega `arm64` al NodePool cuando el pipeline construya ambas plataformas.
+- **Compute Savings Plans**: compromiso de USD/hora por 1 o 3 años que aplica a EC2 (cualquier familia o región), Fargate y Lambda. Compra solo sobre la **línea base estable** que muestra Cost Explorer después de 1 o 2 meses de operación, no antes.
+- **Reserved Instances**: tienen sentido para RDS y ElastiCache (no hay Savings Plans de cómputo para estos servicios), una vez estabilizado el tamaño de la instancia.
+- **EBS y EFS**: gp3 en lugar de gp2 (más barato con rendimiento base mayor), eliminar volúmenes y snapshots huérfanos y usar *lifecycle management* de EFS (Infrequent Access) para archivos fríos.
+- **NAT Gateway**: VPC endpoint Gateway de S3 (gratuito) y endpoints de interfaz para ECR, STS, Logs y Secrets Manager. Revisa con VPC Flow Logs qué destinos generan más tráfico.
+- **Control de logs**: niveles adecuados, filtros en Fluent Bit, retención por grupo y exportación a S3 para auditoría de largo plazo.
+- **Versiones de Kubernetes**: planifica las actualizaciones para no caer nunca en soporte extendido.
+- **Apagado de no-producción**: escala a cero dev y staging fuera de horario (Karpenter elimina los nodos vacíos).
+
+### 18.4 Visibilidad: Cost Explorer, Budgets y asignación de costos
+
+```bash
+# Presupuesto mensual con alerta al 80 % real y al 100 % pronosticado
+aws budgets create-budget --account-id 111122223333 \
+  --budget '{"BudgetName":"acme-prod-monthly","BudgetLimit":{"Amount":"2300","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \
+  --notifications-with-subscribers '[
+    {"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80},
+     "Subscribers":[{"SubscriptionType":"EMAIL","Address":"finops@acme.example"}]},
+    {"Notification":{"NotificationType":"FORECASTED","ComparisonOperator":"GREATER_THAN","Threshold":100},
+     "Subscribers":[{"SubscriptionType":"EMAIL","Address":"finops@acme.example"}]}]'
+```
+
+- **Cost Allocation Tags**: activa en Billing las tags `Project`, `Environment`, `Team` y `CostCenter` (las aplica el `default_tags` de Terraform) para filtrar Cost Explorer por equipo.
+- **Split cost allocation data para EKS**: distribuye el costo de las instancias EC2 entre los pods según su consumo, a nivel de namespace y de labels, en el Cost and Usage Report.
+- **OpenCost / Kubecost**: visibilidad del costo por namespace, deployment y label dentro del clúster.
+
+#### Referencias
+
+- [AWS Pricing Calculator](https://calculator.aws/) · [Amazon EKS pricing](https://aws.amazon.com/eks/pricing/) · [Savings Plans](https://aws.amazon.com/savingsplans/)
+- [EKS Best Practices — Cost Optimization](https://docs.aws.amazon.com/eks/latest/best-practices/cost-opt.html)
+- [Cost allocation tags](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/cost-alloc-tags.html) · [OpenCost](https://www.opencost.io/)
+
+## 19. Troubleshooting
+
+Cada problema sigue la misma estructura: **síntomas → causas → diagnóstico → solución → prevención**.
+
+### 19.1 Pods en Pending
+
+- **Síntomas**: `kubectl get pods` muestra `Pending` durante minutos.
+- **Causas**: no hay capacidad (CPU/memoria), el NodePool de Karpenter no admite los requisitos del pod (arquitectura, zona, taints), un PVC sin vincular o `topologySpreadConstraints` imposibles de cumplir.
+- **Diagnóstico**:
+
+```bash
+kubectl describe pod POD -n NS | sed -n '/Events/,$p'     # "0/5 nodes are available: ..."
+kubectl logs -n kube-system deploy/karpenter | grep -iE 'could not schedule|incompatible'
+kubectl get nodepools,nodeclaims
+```
+
+- **Solución**: ajusta los `requests`, amplía los requisitos del NodePool, revisa las `limits` del NodePool y la cuota de vCPU de EC2 en Service Quotas.
+- **Prevención**: requests realistas, NodePools flexibles (varias familias de instancia) y alarmas sobre pods en Pending.
+
+### 19.2 ImagePullBackOff
+
+- **Síntomas**: `ErrImagePull` / `ImagePullBackOff`.
+- **Causas**: imagen o tag inexistente en ECR, rol del nodo sin permisos de lectura de ECR, sin ruta a ECR (falta NAT o VPC endpoints `ecr.api`, `ecr.dkr` **y** el Gateway de S3, donde viven las capas), o un manifiesto que aún apunta a `harbor.acme.local`.
+- **Diagnóstico**:
+
+```bash
+kubectl describe pod POD -n NS | grep -A3 -i 'failed'
+aws ecr describe-images --repository-name acme/backend --image-ids imageTag=1.8.2
+# Desde un nodo (vía SSM Session Manager):
+#   sudo crictl pull 111122223333.dkr.ecr.us-east-1.amazonaws.com/acme/backend:1.8.2
+```
+
+- **Solución**: copia la imagen, corrige la referencia o agrega `AmazonEC2ContainerRegistryReadOnly` (o la política *PullOnly*) al rol del nodo; crea los endpoints que falten.
+- **Prevención**: valida en CI que todas las imágenes de los manifiestos existen en ECR (`crane digest`) antes del merge.
+
+### 19.3 CrashLoopBackOff
+
+- **Síntomas**: el contenedor arranca y muere repetidamente.
+- **Causas típicas en migraciones**: variables o secretos faltantes (el ExternalSecret no sincronizó), conexión rechazada a RDS (SG o TLS obligatorio), un hostname `*.acme.local` no resoluble o un OOMKilled por `limits` distintos.
+- **Diagnóstico**:
+
+```bash
+kubectl logs POD -n NS --previous
+kubectl describe pod POD -n NS | grep -iE 'reason|exit code|oomkilled'
+kubectl get externalsecret -n NS        # columna STATUS / READY
+```
+
+- **Solución**: según la causa (secret, SG, `sslmode`, DNS, memoria).
+- **Prevención**: readiness y startup probes, validación del `ExternalSecret` en el pipeline y pruebas en staging con la misma configuración.
+
+### 19.4 PVC en Pending e incompatibilidad de StorageClass
+
+- **Síntomas**: PVC en `Pending`; pods en `ContainerCreating`.
+- **Causas**: StorageClass inexistente (`ceph-rbd` en EKS), EBS CSI sin permisos IAM, `volumeBindingMode: WaitForFirstConsumer` (normal hasta que se programa el pod), o RWX solicitado a EBS (que solo soporta RWO).
+- **Diagnóstico**:
+
+```bash
+kubectl describe pvc PVC -n NS
+kubectl get storageclass
+kubectl logs -n kube-system deploy/ebs-csi-controller -c csi-provisioner | tail -50
+```
+
+- **Solución**: mapea la StorageClass (Kustomize o ConfigMap de Velero), corrige la asociación de Pod Identity del driver y usa `efs-sc` para RWX.
+- **Prevención**: una StorageClass por defecto (`gp3`) y un test de aprovisionamiento al crear el clúster.
+
+### 19.5 Errores de permisos IAM
+
+- **Síntomas**: `AccessDenied`, `is not authorized to perform` o `NoCredentialProviders` en los logs de una aplicación o controlador.
+- **Causas**: no existe la asociación de Pod Identity, el nombre de la ServiceAccount o del namespace no coincide, la política es insuficiente o el pod arrancó antes de crear la asociación.
+- **Diagnóstico**:
+
+```bash
+aws eks list-pod-identity-associations --cluster-name acme-prod --namespace NS
+kubectl exec -n NS POD -- env | grep -E 'AWS_CONTAINER_CREDENTIALS_FULL_URI|AWS_ROLE_ARN'
+kubectl exec -n NS POD -- aws sts get-caller-identity    # si la imagen tiene AWS CLI
+# CloudTrail: busca el evento denegado para conocer la acción y el recurso exactos
+```
+
+- **Solución**: crea o corrige la asociación, amplía la política con el permiso puntual y **reinicia el pod** (las credenciales se inyectan al arrancar).
+- **Prevención**: asociaciones en Terraform junto con la aplicación; IAM Access Analyzer para validar las políticas.
+
+### 19.6 Problemas con el Amazon VPC CNI
+
+- **Síntomas**: pods en `ContainerCreating` con `failed to assign an IP address to container`; nodos con muchos pods "atascados".
+- **Causas**: subred sin IPs libres, límite de ENIs/IPs del tipo de instancia o *prefix delegation* sin espacio contiguo `/28`.
+- **Diagnóstico**:
+
+```bash
+kubectl logs -n kube-system -l k8s-app=aws-node -c aws-node --tail=100 | grep -i error
+aws ec2 describe-subnets --subnet-ids subnet-0aaa \
+  --query 'Subnets[].{id:SubnetId,free:AvailableIpAddressCount}'
+```
+
+- **Solución**: subredes más grandes o un CIDR secundario con custom networking, activar prefix delegation o usar instancias más grandes.
+- **Prevención**: planificación de IPs en el diseño de la VPC (capítulo 6) y alarmas de IPs disponibles por subred.
+
+### 19.7 Problemas de DNS
+
+- **Síntomas**: `UnknownHostException`, timeouts intermitentes de resolución.
+- **Causas**: falta la regla de Route 53 Resolver para `acme.local`, CoreDNS saturado o sin réplicas suficientes, `ndots:5` generando consultas de más, o límites de paquetes DNS por ENI.
+- **Diagnóstico**:
+
+```bash
+kubectl run -it --rm dnsutils --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --restart=Never -- \
+  nslookup ldap.acme.local
+kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
+aws route53resolver list-resolver-rules --query "ResolverRules[].{name:Name,domain:DomainName,type:RuleType}"
+```
+
+- **Solución**: agrega la regla de forwarding y su asociación a la VPC, escala CoreDNS, usa FQDNs con punto final en las configuraciones críticas o NodeLocal DNSCache.
+- **Prevención**: prueba la resolución de **todos** los hostnames externos encontrados en el assessment antes del cutover.
+
+### 19.8 Ingress que no responde
+
+- **Síntomas**: el Ingress no tiene `ADDRESS`, o el ALB responde 502/503/504.
+- **Causas**: subredes sin las tags `kubernetes.io/role/elb`, el LBC sin permisos, `ingressClassName` incorrecta, targets no saludables (health check a una ruta que responde 404) o SG de nodos/pods que no permite tráfico desde el ALB.
+- **Diagnóstico**:
+
+```bash
+kubectl describe ingress web -n acme-frontend          # eventos del controlador
+kubectl logs -n kube-system deploy/aws-load-balancer-controller | grep -i error
+aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:...
+```
+
+- **Solución**: según la causa (tags, IAM, clase, `healthcheck-path`, reglas de SG).
+- **Prevención**: Ingress de prueba ("hello") creado como parte del bootstrap del clúster.
+
+### 19.9 Errores de conectividad entre microservicios
+
+- **Síntomas**: timeouts entre servicios que antes funcionaban.
+- **Causas**: NetworkPolicies *default-deny* sin reglas de permiso, un servicio que quedó on-premise (latencia de la VPN o regla de firewall faltante), Security Groups for Pods mal configurados o un nombre de Service distinto en el destino.
+- **Diagnóstico**:
+
+```bash
+kubectl get networkpolicy -n NS
+kubectl run -it --rm netcheck --image=nicolaka/netshoot --restart=Never -n NS -- \
+  sh -c 'nc -vz backend.acme-backend.svc.cluster.local 8080; curl -sS -m 5 http://backend.acme-backend:8080/actuator/health'
+```
+
+- **Solución**: agrega las reglas de NetworkPolicy o SG necesarias y migra juntos los servicios con llamadas frecuentes (oleadas por dependencia).
+- **Prevención**: mapa de dependencias del assessment convertido en NetworkPolicies explícitas, con pruebas de conectividad automatizadas.
+
+### 19.10 Problemas con CRDs
+
+- **Síntomas**: `no matches for kind "X" in version "Y"` al aplicar o restaurar.
+- **Causas**: el operador no está instalado en el destino, se instaló una versión cuyo CRD ya no sirve esa `apiVersion`, o el orden de aplicación es incorrecto.
+- **Diagnóstico**: `kubectl api-resources | grep -i X` y `kubectl get crd X -o jsonpath='{.spec.versions[*].name}'`.
+- **Solución**: instala el operador en una versión que sirva la API requerida o convierte los recursos a la nueva versión; aplica los CRDs antes que sus recursos (en Argo CD, *sync waves*).
+- **Prevención**: inventario de CRDs con sus versiones (capítulo 4.6) y matriz de compatibilidad por operador.
+
+### 19.11 Errores de restauración de Velero
+
+Ver el apartado 10.4. Los tres más frecuentes son StorageClass sin mapear, el node-agent sin ejecutarse en el nodo del pod restaurado y objetos existentes que Velero no sobrescribe.
+
+### 19.12 Problemas de consistencia de datos
+
+- **Síntomas**: conteos de filas distintos, errores de clave duplicada tras el cutover (`duplicate key value violates unique constraint`) o registros "perdidos".
+- **Causas**: secuencias no sincronizadas (la causa más común de duplicados), escrituras en el origen después del corte, tablas sin clave primaria que no replicaron UPDATE/DELETE, o DDL aplicado solo en un lado.
+- **Diagnóstico**: consultas de validación del 11.8, `pg_stat_subscription`, comparación de `last_value` de las secuencias y revisión de `pg_stat_activity` en el origen en el momento del corte.
+- **Solución**: `setval` de las secuencias, reconciliación de los registros divergentes desde los logs de la aplicación y, si el alcance es grande, ejecutar el rollback.
+- **Prevención**: checklist de cutover con bloqueo de escrituras verificado, secuencias en el runbook y ensayo completo en staging.
+
+#### Referencias
+
+- [Kubernetes — Troubleshooting Applications](https://kubernetes.io/docs/tasks/debug/debug-application/)
+- [EKS Troubleshooting](https://docs.aws.amazon.com/eks/latest/userguide/troubleshooting.html)
+
+## 20. Caso práctico integral: ACME Technologies
+
+Este laboratorio integra todos los capítulos en el orden en que se ejecutarían en el proyecto real. Cada paso remite al capítulo donde está el detalle para no repetirlo.
+
+<Callout type="lab" title="Alcance y costo del laboratorio">
+Reproducir el laboratorio completo en una cuenta personal crea recursos con costo por hora (EKS, NAT Gateways, RDS, ElastiCache, ALB). Para practicar, usa una sola AZ para los NAT (`single_nat_gateway = true`), RDS sin Multi-AZ y nodos pequeños, y **destruye todo al terminar** (`terraform destroy` en orden inverso). Un clúster de laboratorio olvidado puede costar cientos de dólares al mes.
+</Callout>
+
+### 20.1 Arquitectura final
+
+<D12 />
+
+### 20.2 Repositorio de ejemplo
+
+```text
+kubernetes-cloud-migration/
+├── README.md
+├── docs/
+│   ├── architecture/          # diagramas (fuentes Mermaid y exportaciones) y ADRs
+│   ├── assessment/            # salidas de los scripts de inventario y matriz de apps
+│   ├── migration-plan/        # oleadas, RTO/RPO, responsables
+│   └── runbooks/              # cutover.md, rollback.md, dr.md
+├── on-premise/
+│   ├── manifests/             # export limpio del clúster origen (punto de partida)
+│   ├── helm/                  # values usados on-premise
+│   └── backup/                # scripts de Velero en origen
+├── terraform/
+│   ├── modules/               # módulos propios (p. ej. app-iam con Pod Identity)
+│   ├── vpc/                   # VPC, endpoints, VPN, DNS (capítulo 6)
+│   ├── eks/                   # clúster, add-ons, Karpenter, identidades (capítulo 7)
+│   ├── data/                  # RDS, ElastiCache, EFS, KMS (capítulo 11)
+│   └── cicd/                  # OIDC GitHub, roles de ECR (capítulo 15)
+├── migration/
+│   ├── registry/              # migrate-images.sh, images.txt (capítulo 8)
+│   ├── velero/                # instalación, ConfigMaps de mapeo y modificadores (capítulo 10)
+│   ├── storage/               # tareas de DataSync, jobs de copia vía S3
+│   ├── databases/             # SQL de publicación/suscripción, validación, secuencias
+│   └── networking/            # pruebas de DNS y conectividad
+├── workloads/
+│   ├── frontend/              # base + overlays (onprem, eks-staging, eks-prod)
+│   ├── backend/
+│   └── redis/                 # solo overlay on-prem (en AWS se usa ElastiCache)
+├── platform/
+│   ├── storage/               # StorageClasses gp3 y efs-sc
+│   ├── karpenter/             # NodePools y EC2NodeClass
+│   └── external-secrets/      # ClusterSecretStore
+├── gitops/
+│   └── argocd/
+│       ├── root-app.yaml      # app of apps
+│       ├── projects/
+│       └── apps/
+├── observability/             # values de Prometheus agent, reglas de alerta, dashboards JSON
+└── scripts/                   # inventario, validación y utilidades
+```
+
+### 20.3 Archivos principales
+
+**`README.md`** (extracto):
+
+```md
+# ACME — Migración de Kubernetes on-premise a Amazon EKS
+
+## Orden de ejecución
+1. `terraform/vpc` → `terraform/eks` → `terraform/data` → `terraform/cicd`
+2. `kubectl apply -k platform/` (StorageClasses, NodePools, SecretStore)
+3. `kubectl apply -f gitops/argocd/root-app.yaml` (Argo CD despliega el resto)
+4. `migration/registry/migrate-images.sh migration/registry/images.txt`
+5. Ensayo de datos: `migration/databases/README.md`
+6. Cutover: `docs/runbooks/cutover.md`
+
+## Requisitos
+AWS CLI v2, kubectl, Helm 3, Terraform >= 1.10, crane, velero, psql 16
+```
+
+**`gitops/argocd/root-app.yaml`**: la aplicación raíz que crea todas las demás.
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/acme/kubernetes-cloud-migration.git
+    targetRevision: main
+    path: gitops/argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+```
+
+**`terraform/modules/app-iam/main.tf`**: un rol por aplicación con Pod Identity, reutilizable.
+
+```hcl
+variable "cluster_name"    { type = string }
+variable "app"             { type = string }
+variable "namespace"       { type = string }
+variable "service_account" { type = string }
+variable "policy_json"     { type = string }
+
+data "aws_iam_policy_document" "trust" {
+  statement {
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name               = "${var.cluster_name}-${var.app}"
+  assume_role_policy = data.aws_iam_policy_document.trust.json
+}
+
+resource "aws_iam_role_policy" "this" {
+  role   = aws_iam_role.this.id
+  policy = var.policy_json
+}
+
+resource "aws_eks_pod_identity_association" "this" {
+  cluster_name    = var.cluster_name
+  namespace       = var.namespace
+  service_account = var.service_account
+  role_arn        = aws_iam_role.this.arn
+}
+
+output "role_arn" { value = aws_iam_role.this.arn }
+```
+
+```hcl
+# terraform/eks/apps.tf — el backend solo puede leer y escribir su prefijo de S3.
+# (Sus secretos los lee External Secrets con su propio rol, no la aplicación.)
+module "backend_iam" {
+  source          = "../modules/app-iam"
+  cluster_name    = module.eks.cluster_name
+  app             = "backend"
+  namespace       = "acme-backend"
+  service_account = "backend"
+  policy_json = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = "arn:aws:s3:::acme-prod-documents/invoices/*"
+    }]
+  })
+}
+```
+
+**`scripts/validate-db.sh`**: compara los conteos de filas de todas las tablas entre origen y destino.
+
+```bash
+#!/usr/bin/env bash
+# Uso: SRC="host=postgresql.acme.local dbname=acme user=auditor" DST="host=acme-prod...rds.amazonaws.com dbname=acme user=auditor" ./validate-db.sh
+set -euo pipefail
+query="SELECT schemaname||'.'||relname FROM pg_stat_user_tables ORDER BY 1"
+fail=0
+for t in $(psql "$SRC" -Atc "$query"); do
+  s=$(psql "$SRC" -Atc "SELECT count(*) FROM $t")
+  d=$(psql "$DST" -Atc "SELECT count(*) FROM $t")
+  if [[ "$s" == "$d" ]]; then printf 'OK    %-40s %s\n' "$t" "$s"
+  else printf 'DIFF  %-40s origen=%s destino=%s\n' "$t" "$s" "$d"; fail=1; fi
+done
+exit $fail
+```
+
+**`docs/runbooks/cutover.md`** (estructura): pasos numerados con responsable, hora planificada, comando exacto, verificación esperada y criterio de rollback, siguiendo la secuencia del capítulo 16.3.
+
+### 20.4 Ejecución paso a paso
+
+| # | Etapa | Acciones clave | Evidencia de salida |
+|---|---|---|---|
+| 1 | Inventario | Scripts del 4.2-4.7 sobre el clúster origen | `docs/assessment/*.csv`, reporte de Pluto y kubent |
+| 2 | Assessment | Matriz de apps, estrategia por app (6R) y oleadas | `docs/assessment/matrix.md` aprobado |
+| 3 | Terraform | `vpc` → `eks` → `data` → `cicd` | `terraform plan` sin cambios pendientes |
+| 4 | EKS | Add-ons, LBC, Karpenter, External Secrets, Argo CD | `kubectl get pods -A` sano; Ingress "hello" responde |
+| 5 | ECR | `migrate-images.sh` | Todos los digests verificados (OK) |
+| 6 | Velero | Backup de ensayo de `acme-reports` y restore en EKS | Restore `Completed`; conteo y checksum de archivos iguales |
+| 7 | Migración de datos | Suscripción lógica a RDS; DataSync a EFS | `srsubstate = r` en todas las tablas; lag estable |
+| 8 | Networking | VPN, Resolver, NetworkPolicies, Ingress ALB | Pruebas de DNS y conectividad del 19.7 y 19.9 en verde |
+| 9 | Seguridad | Pod Security `restricted`, Pod Identity, Inspector, GuardDuty | Sin hallazgos críticos abiertos en Security Hub |
+| 10 | CI/CD | Pipeline de GitHub Actions + OIDC | Un commit en `main` despliega en staging sin intervención |
+| 11 | GitOps | Root app de Argo CD | Todas las apps `Synced/Healthy` |
+| 12 | Cutover | Runbook del capítulo 16 | 100 % del tráfico en AWS; downtime de escritura medido |
+| 13 | Validación | Matriz del capítulo 17 | Informe de validación firmado |
+| 14 | Optimización | Right-sizing, Spot, Savings Plans tras 60 días | Costo mensual frente a la estimación del 18.2 |
+
+### 20.5 Resultados esperados
+
+Al cerrar el proyecto, ACME debería poder demostrar:
+
+- **Downtime de escritura** de unos 10 minutos (ventana de sincronización final), sin pérdida de datos verificada por checksums.
+- **Disponibilidad multi-AZ** probada con FIS (pérdida de nodos de una AZ sin impacto para el usuario).
+- **Despliegues** de minutos y auditables en Git, sin credenciales de clúster en CI.
+- **Operación**: actualizaciones de Kubernetes planificadas trimestralmente, sin parches de Ceph ni de etcd.
+- **Costo** dentro del presupuesto, con visibilidad por equipo y un plan de compromiso (Savings Plans) basado en datos reales.
+
+## 21. Comparativa de herramientas
+
+**Servicios administrados de AWS**
+
+| Nombre | Propósito | Fase | Alternativas | Ventajas | Limitaciones | Costo | Documentación |
+|---|---|---|---|---|---|---|---|
+| Amazon EKS | Kubernetes administrado | Build / Operar | Kubernetes autogestionado, ECS | Kubernetes upstream, integración IAM/VPC | Ciclo de versiones obligatorio | Por clúster/hora + recursos | [Docs](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) |
+| Amazon ECR | Registry de imágenes | Imágenes | Harbor, GHCR, Docker Hub | IAM, KMS, Inspector, replicación | Por región y cuenta (usar replicación) | Por GB almacenado + transferencia | [Docs](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html) |
+| Amazon RDS for PostgreSQL | Base de datos administrada | Datos | Aurora PostgreSQL, PostgreSQL en EKS | HA, PITR, parches | Sin superusuario; extensiones limitadas | Por instancia/hora + almacenamiento | [Docs](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html) |
+| AWS DMS | Migración de bases con CDC | Datos | Replicación nativa, pglogical | Administrado, validación | No migra todos los objetos del esquema | Por instancia de replicación/hora o DCU (Serverless) | [Docs](https://docs.aws.amazon.com/dms/latest/userguide/Welcome.html) |
+| AWS DataSync | Transferencia de archivos | Datos | rsync, rclone | Incremental, verificación, cifrado | Requiere agente on-premise | Por GB transferido | [Docs](https://docs.aws.amazon.com/datasync/latest/userguide/what-is-datasync.html) |
+| Amazon ElastiCache | Caché administrada (Valkey/Redis OSS) | Datos | Redis en EKS | Failover, sin operación | Restricciones de comandos administrativos | Por nodo/hora o serverless | [Docs](https://docs.aws.amazon.com/elasticache/) |
+| AWS Load Balancer Controller + ELB | ALB/NLB desde Kubernetes | Networking | NGINX (F5), Traefik, Envoy Gateway | Administrado, ACM, WAF, `target-type: ip` | Menos flexibilidad de reescritura que un proxy | ALB/NLB por hora + LCU | [Docs](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/) |
+| Amazon Managed Service for Prometheus | Almacenamiento de métricas | Observabilidad | Prometheus/Thanos/Mimir autogestionados | Sin operación, compatible con PromQL | Costo por muestra en alta cardinalidad | Por muestras ingeridas y consultadas | [Docs](https://docs.aws.amazon.com/prometheus/latest/userguide/what-is-Amazon-Managed-Service-Prometheus.html) |
+| Amazon CloudWatch | Logs, métricas, Container Insights | Observabilidad | Loki, OpenSearch, ELK | Integración nativa | Costo de ingesta de logs | Por GB ingerido y almacenado | [Docs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) |
+| Amazon Inspector / GuardDuty / Security Hub | Vulnerabilidades, detección, postura | Seguridad | Trivy, Falco, herramientas CNAPP | Administrado, multi-cuenta | Costo por recurso escaneado/analizado | Por uso | [Inspector](https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html) |
+
+**Herramientas open source**
+
+| Nombre | Propósito | Fase | Alternativas | Ventajas | Limitaciones | Licencia | Documentación |
+|---|---|---|---|---|---|---|---|
+| Terraform | Infraestructura como código | Landing Zone / Build | OpenTofu, AWS CDK, CloudFormation | Ecosistema de módulos, multi-proveedor | Estado a gestionar; licencia BSL desde la 1.6 | BSL 1.1 (OpenTofu: MPL 2.0) | [Docs](https://developer.hashicorp.com/terraform/docs) |
+| eksctl | Creación de clústeres EKS | Build (labs) | Terraform, consola | Muy rápido | No gestiona el resto de la infraestructura | Apache 2.0 | [Docs](https://eksctl.io/) |
+| Velero | Backup/restore/migración de K8s | Migración / DR | Kasten K10 (comercial), Trilio | Portable, FSB y data mover | No migra bases activas de forma consistente | Apache 2.0 | [Docs](https://velero.io/docs/) |
+| crane / skopeo | Copia de imágenes entre registries | Imágenes | regctl, replicación Harbor | Preserva manifest lists y digests | CLI (hay que orquestarla) | Apache 2.0 | [crane](https://github.com/google/go-containerregistry) · [skopeo](https://github.com/containers/skopeo) |
+| Helm | Empaquetado de aplicaciones | Recursos / CI/CD | Kustomize, Jsonnet | Estándar de facto para terceros | Plantillas complejas | Apache 2.0 | [Docs](https://helm.sh/docs/) |
+| Kustomize | Variantes de manifiestos | Recursos / CI/CD | Helm | Sin plantillas, integrado en kubectl | Menos expresivo para lógica | Apache 2.0 | [Docs](https://kubectl.docs.kubernetes.io/references/kustomize/) |
+| Argo CD | GitOps | CI/CD | Flux CD | UI, multi-clúster, detección de deriva | Un componente más que operar | Apache 2.0 | [Docs](https://argo-cd.readthedocs.io/en/stable/) |
+| Karpenter | Aprovisionamiento de nodos | Build / FinOps | Cluster Autoscaler, EKS Auto Mode | Rápido, Spot, consolidación | Curva de aprendizaje | Apache 2.0 | [Docs](https://karpenter.sh/docs/) |
+| External Secrets Operator | Sincronización de secretos | Seguridad | Secrets Store CSI Driver (ASCP) | Muchos proveedores; variables de entorno | Los secretos existen como objetos Secret | Apache 2.0 | [Docs](https://external-secrets.io/) |
+| Pluto / kubent | Detección de APIs obsoletas | Assessment | Comprobaciones de actualización de EKS | Rápidos y precisos | Solo detectan; no corrigen | Apache 2.0 / MIT | [Pluto](https://github.com/FairwindsOps/pluto) · [kubent](https://github.com/doitintl/kube-no-trouble) |
+| Trivy | Escaneo de vulnerabilidades e IaC | Seguridad / CI | Grype, Inspector | Todo en uno, rápido | Base de datos de vulnerabilidades a actualizar | Apache 2.0 | [Docs](https://trivy.dev/) |
+| Falco | Seguridad en tiempo de ejecución | Seguridad | GuardDuty Runtime Monitoring | Reglas personalizables | Ajuste de ruido | Apache 2.0 | [Docs](https://falco.org/docs/) |
+| OpenTelemetry / Fluent Bit | Telemetría y logs | Observabilidad | Agentes propietarios | Estándar abierto | Configuración detallada | Apache 2.0 | [OTel](https://opentelemetry.io/docs/) · [Fluent Bit](https://docs.fluentbit.io/) |
+
+## 22. Conclusiones
+
+Una migración de Kubernetes on-premise a Amazon EKS **no es un proyecto de contenedores, sino de plataforma y de datos**. Los contenedores son la parte portable. El trabajo real está en reemplazar con criterio cada pieza que dependía del datacenter y en mover el estado sin perderlo.
+
+Las lecciones que se repiten en todos los proyectos son:
+
+1. **El assessment define el éxito.** Las sorpresas en el cutover son dependencias que no se inventariaron.
+2. **Replatforma los datos durante la migración y refactoriza las aplicaciones después.** Mover PostgreSQL a RDS ahorra migrar los datos dos veces; reescribir el backend al mismo tiempo multiplica el riesgo.
+3. **Ninguna herramienta lo migra todo.** Velero, DMS, DataSync y crane resuelven partes distintas, y todas requieren configuración, mapeos y validación.
+4. **GitOps convierte la migración en algo repetible.** Si el estado deseado vive en Git, migrar la siguiente aplicación o recrear el clúster en otra región es cuestión de horas.
+5. **Seguridad e identidad se diseñan desde el día uno**: Pod Identity, Access Entries, secretos fuera del clúster y logs de auditoría.
+6. **El costo es una métrica operativa**, no un informe trimestral: tags, presupuestos, right-sizing y una política explícita de versiones de Kubernetes.
+7. **Todo cutover necesita un rollback ensayado.** Si no se probó, no existe.
+
+Con estas bases, el equipo de ACME pasa de operar servidores a operar una plataforma, y puede dedicar su tiempo a lo que diferencia a la empresa: su producto.
+
+## Glosario
+
+| Término | Definición |
+|---|---|
+| **Access Entry** | Registro en EKS que vincula una identidad IAM con permisos de Kubernetes, sin usar el ConfigMap `aws-auth` |
+| **ALB / NLB** | Application Load Balancer (capa 7, HTTP/HTTPS) / Network Load Balancer (capa 4, TCP/UDP/TLS) |
+| **AZ** | Availability Zone: uno o más datacenters aislados dentro de una región de AWS |
+| **CDC** | Change Data Capture: captura y replicación continua de los cambios de una base de datos |
+| **CNI** | Container Network Interface: el plugin que da red a los pods (Calico, VPC CNI, Cilium) |
+| **CRD** | Custom Resource Definition: extensión de la API de Kubernetes con nuevos tipos de objeto |
+| **CSI** | Container Storage Interface: estándar de drivers de almacenamiento (EBS CSI, EFS CSI) |
+| **Cutover** | Momento en que el sistema destino pasa a ser el de producción |
+| **Digest** | Hash SHA-256 que identifica de forma inmutable el contenido de una imagen |
+| **FSB** | File System Backup de Velero: copia a nivel de archivo de los volúmenes de los pods |
+| **GitOps** | Modelo operativo en el que Git es la fuente de verdad y un agente reconcilia el clúster con él |
+| **IRSA** | IAM Roles for Service Accounts: credenciales IAM para pods mediante OIDC |
+| **Karpenter** | Aprovisionador de nodos que lanza instancias EC2 según los pods pendientes |
+| **Landing Zone** | Entorno AWS multi-cuenta, seguro y gobernado, sobre el que se despliegan los workloads |
+| **Manifest list** | Índice de imagen que agrupa variantes por arquitectura (amd64, arm64) |
+| **Multi-AZ** | Despliegue redundante en varias zonas de disponibilidad |
+| **NAT Gateway** | Servicio que permite tráfico saliente a Internet desde subredes privadas |
+| **Pod Identity** | Mecanismo de EKS para asociar un rol IAM a una ServiceAccount |
+| **PV / PVC** | PersistentVolume (el volumen) / PersistentVolumeClaim (la solicitud de un pod) |
+| **RPO / RTO** | Recovery Point Objective (datos que se pueden perder) / Recovery Time Objective (tiempo de recuperación) |
+| **SCP** | Service Control Policy: límite de permisos aplicado por AWS Organizations |
+| **StorageClass** | Plantilla de aprovisionamiento dinámico de volúmenes |
+| **VPC endpoint** | Conexión privada desde la VPC a un servicio de AWS sin salir a Internet |
+| **Wave (oleada)** | Grupo de aplicaciones que se migran juntas |
+
+## Referencias oficiales
+
+**AWS**
+
+- [Amazon EKS User Guide](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html)
+- [Amazon EKS Best Practices Guide](https://docs.aws.amazon.com/eks/latest/best-practices/introduction.html)
+- [AWS Prescriptive Guidance](https://aws.amazon.com/prescriptive-guidance/)
+- [AWS Well-Architected Framework](https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html)
+- [AWS Database Migration Service](https://docs.aws.amazon.com/dms/latest/userguide/Welcome.html)
+- [AWS DataSync](https://docs.aws.amazon.com/datasync/latest/userguide/what-is-datasync.html)
+- [Amazon ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/what-is-ecr.html)
+- [AWS Load Balancer Controller](https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/)
+- [Karpenter](https://karpenter.sh/docs/)
+
+**Kubernetes y CNCF**
+
+- [Kubernetes Documentation](https://kubernetes.io/docs/home/)
+- [Deprecated API Migration Guide](https://kubernetes.io/docs/reference/using-api/deprecation-guide/)
+- [Velero](https://velero.io/docs/) · [velero-plugin-for-aws](https://github.com/velero-io/velero-plugin-for-aws)
+- [Helm](https://helm.sh/docs/) · [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/)
+- [Argo CD](https://argo-cd.readthedocs.io/en/stable/) · [Flux](https://fluxcd.io/flux/)
+- [OpenTelemetry](https://opentelemetry.io/docs/)
+
+**Infraestructura como código**
+
+- [Terraform Documentation](https://developer.hashicorp.com/terraform/docs)
+- [terraform-aws-modules/eks](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/latest) · [terraform-aws-modules/vpc](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/latest)
+- [terraform-aws-modules (GitHub)](https://github.com/terraform-aws-modules)
+
+**Bases de datos**
+
+- [PostgreSQL — Logical Replication](https://www.postgresql.org/docs/current/logical-replication.html)
+- [Amazon RDS for PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html)

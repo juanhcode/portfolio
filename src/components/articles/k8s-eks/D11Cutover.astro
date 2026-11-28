@@ -1,0 +1,52 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+const ms = [
+  { t: 'T−7 d', a: 'Freeze de releases', b: 'TTL DNS → 60 s', aws: 0 },
+  { t: 'T−1 d', a: 'Ensayo final', b: 'decisión Go / No-Go', aws: 0 },
+  { t: 'T−2 h', a: 'Mantenimiento', b: 'escrituras bloqueadas', aws: 0 },
+  { t: 'T−1 h', a: 'Sync final', b: 'lag = 0 · secuencias', aws: 0 },
+  { t: 'T0', a: 'Route 53 → 10 %', b: 'smoke tests', aws: 10 },
+  { t: 'T+1 h', a: '50 % → 100 %', b: 'monitoreo de SLOs', aws: 100 },
+  { t: 'T+7 d', a: 'Hypercare', b: 'retiro on-prem T+30 d', aws: 100 },
+];
+const mermaid = `stateDiagram-v2
+  [*] --> Freeze: T-7d
+  Freeze --> Ensayo: T-1d
+  Ensayo --> Mantenimiento: Go
+  Ensayo --> Freeze: No-Go
+  Mantenimiento --> SyncFinal: lag = 0
+  SyncFinal --> Canary10: Route 53 weight 10%
+  Canary10 --> Full100: SLOs OK
+  Canary10 --> Rollback: SLOs fallan
+  Full100 --> Hypercare
+  Full100 --> Rollback: incidente grave
+  Rollback --> [*]: Route 53 100% on-prem
+  Hypercare --> [*]`;
+---
+<Figure n={11} w={1000} h={275} title="Cutover y rollback: línea de tiempo del cambio a producción" caption="Las barras muestran qué porcentaje del tráfico atiende AWS en cada momento. Mientras exista replicación inversa y la ventana de rollback siga abierta, volver a on-premise consiste en cambiar los pesos de Route 53." mermaid={mermaid}>
+  <Ln points="30,80 975,80" noArrow />
+  {ms.map((m, i) => {
+    const x = 80 + i * 140;
+    return (
+      <g>
+        <text x={x} y={30} text-anchor="middle" class="dg-sub dg-mono">{m.t}</text>
+        <text x={x} y={50} text-anchor="middle" class="dg-title">{m.a}</text>
+        <Step x={x} y={80} n={i + 1} tone={i === 4 ? 'accent' : 'ctrl'} />
+        <text x={x} y={112} text-anchor="middle" class="dg-muted">{m.b}</text>
+        <rect x={x - 45} y={145} width="90" height="10" rx="3" class="dg-bar-bg" />
+        <rect x={x - 45} y={145} width={0.9 * m.aws} height="10" rx="3" class="dg-bar-fg" />
+        <text x={x} y={173} text-anchor="middle" class="dg-sub">AWS {m.aws} %</text>
+      </g>
+    );
+  })}
+  <Ln d="M 850 190 L 850 250 L 120 250 L 120 192" tone="danger" dashed label="Rollback: Route 53 → 100 % on-prem · replicación inversa RDS → on-prem" lx={485} ly={246} />
+</Figure>
+<style is:global>
+  .dg-svg .dg-bar-bg { fill: rgb(var(--dg-box-stroke)); }
+  .dg-svg .dg-bar-fg { fill: rgb(var(--dg-accent)); }
+</style>

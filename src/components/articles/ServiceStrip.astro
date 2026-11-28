@@ -1,0 +1,15 @@
+---
+/** Fila de iconos de servicios (para portada / resumen visual). */
+interface Props { items: { icon: string; label: string; kind?: 'aws' | 'tech' }[] }
+const { items } = Astro.props;
+---
+<div class="svc-strip not-prose">
+  {items.map((it) => (
+    <div class="svc-item">
+      <span class={it.kind === 'tech' ? 'svc-icon svc-tech' : 'svc-icon'}>
+        <img src={`/articles-assets/icons/${it.kind === 'tech' ? 'tech' : 'aws'}/${it.icon}.svg`} alt="" width="34" height="34" loading="lazy" />
+      </span>
+      <span class="svc-label">{it.label}</span>
+    </div>
+  ))}
+</div>

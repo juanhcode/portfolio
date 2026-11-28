@@ -1,0 +1,54 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={3} w={1000} h={640} title="Arquitectura híbrida durante la migración: qué cruza de on-premise a AWS y con qué herramienta" caption="Durante semanas conviven los dos entornos. Route 53 reparte el tráfico con registros weighted. La conectividad privada (VPN o Direct Connect) transporta la replicación de datos, y cada tipo de dato usa su propio mecanismo: no existe una única herramienta que lo migre todo.">
+  <Grp x={60} y={160} w={290} h={465} kind="dc" label="ACME DC (origen)" />
+  <Grp x={650} y={160} w={290} h={465} kind="cloud" label="AWS (destino)" />
+
+  <Ico x={500} y={40} name="users" kind="gen" label="Usuarios" labelPos="right" />
+  <Ico x={500} y={118} name="route53" label="Route 53" sub="weighted routing" labelPos="right" />
+  <Ln points="500,62 500,96" tone="accent" />
+  <Ln d="M 490 140 L 490 150 L 200 150 L 200 203" tone="accent" label="90% → 0%" lx={330} ly={143} />
+  <Ln d="M 510 140 L 510 150 L 800 150 L 800 203" tone="accent" label="10% → 100%" lx={680} ly={143} />
+
+  <text x={75} y={229} class="dg-muted">Tráfico</text>
+  <text x={75} y={314} class="dg-muted">Datos SQL</text>
+  <text x={75} y={399} class="dg-muted">Archivos</text>
+  <text x={75} y={484} class="dg-muted">Imágenes</text>
+  <text x={75} y={569} class="dg-muted">Backups</text>
+
+  <Ico x={200} y={225} name="kubernetes" kind="tech" label="ingress-nginx" sub="workloads on-prem" />
+  <Ico x={500} y={225} name="vpn" label="Site-to-Site VPN" sub="o Direct Connect" />
+  <Ico x={800} y={225} name="alb" label="ALB → Amazon EKS" sub="workloads en AWS" />
+  <Ln points="222,225 478,225" dashed both />
+  <Ln points="522,225 778,225" dashed both />
+
+  <Ico x={200} y={310} name="postgresql" kind="tech" label="PostgreSQL 14" sub="StatefulSet" />
+  <Ico x={500} y={310} name="dms" label="Logical replication / DMS" sub="full load + CDC" />
+  <Ico x={800} y={310} name="rds" label="Amazon RDS" sub="PostgreSQL 16" />
+  <Ln points="222,310 478,310" tone="data" />
+  <Ln points="522,310 778,310" tone="data" />
+
+  <Ico x={200} y={395} name="disk" kind="gen" label="NFS (RWX)" sub="uploads / media" />
+  <Ico x={500} y={395} name="datasync" label="AWS DataSync" sub="agente on-prem" />
+  <Ico x={800} y={395} name="efs" label="Amazon EFS" sub="EFS CSI Driver" />
+  <Ln points="222,395 478,395" tone="data" />
+  <Ln points="522,395 778,395" tone="data" />
+
+  <Ico x={200} y={480} name="harbor" kind="tech" label="Harbor" sub="registry privado" />
+  <Ico x={500} y={480} name="toolkit" kind="gen" label="crane / replicación Harbor" sub="copia por digest" />
+  <Ico x={800} y={480} name="ecr" label="Amazon ECR" sub="tags inmutables" />
+  <Ln points="222,480 478,480" tone="data" />
+  <Ln points="522,480 778,480" tone="data" />
+
+  <Ico x={200} y={565} name="VEL" kind="badge" color="#2D6FD6" label="Velero (on-prem)" sub="backup" />
+  <Ico x={500} y={565} name="s3" label="Amazon S3" sub="bucket de backups" />
+  <Ico x={800} y={565} name="VEL" kind="badge" color="#2D6FD6" label="Velero (EKS)" sub="restore" />
+  <Ln points="222,565 478,565" tone="data" />
+  <Ln points="522,565 778,565" tone="data" />
+</Figure>

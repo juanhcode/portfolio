@@ -1,0 +1,26 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={5} w={1000} h={360} title="Migración de imágenes de contenedores: Harbor → Amazon ECR" caption="La copia por digest (crane o skopeo con --all) conserva los manifest lists multi-arquitectura y permite comprobar la integridad: el digest de origen y el de destino deben coincidir. La replicación nativa de Harbor hacia ECR es una alternativa push-based para sincronizaciones continuas.">
+  <Grp x={20} y={60} w={230} h={270} kind="dc" label="On-premise" />
+  <Grp x={520} y={60} w={460} h={270} kind="cloud" label="AWS · us-east-1" />
+  <Ico x={135} y={150} name="harbor" kind="tech" label="Harbor" sub="harbor.acme.local" />
+  <Ico x={390} y={150} name="toolkit" kind="gen" label="Runner de migración" sub="crane copy · skopeo --all" />
+  <Ico x={620} y={150} name="ecr" label="Amazon ECR" sub="acme/backend:1.8.2" />
+  <Ico x={870} y={150} name="eks" label="Amazon EKS" sub="nodos hacen pull" />
+  <Ico x={620} y={270} name="inspector" label="Amazon Inspector" sub="enhanced scanning" />
+  <Ico x={870} y={270} name="iam" label="IAM" sub="node role: ECR read-only" />
+  <Box x={290} y={225} w={200} h={88} title="Verificación" lines={['digest origen == destino', 'tags inmutables', 'scan on push / continuo']} />
+
+  <Ln d="M 135 128 C 135 18, 620 18, 620 128" tone="accent" dashed label="Alternativa: regla de replicación Harbor → ECR" lx={378} ly={36} />
+  <Ln points="157,150 368,150" tone="data" label="pull por digest" lx={262} ly={143} />
+  <Ln points="412,150 598,150" tone="data" label="push (manifest list)" lx={505} ly={143} />
+  <Ln points="642,150 848,150" label="pull vía VPC endpoint" lx={745} ly={143} />
+  <Ln points="620,203 620,248" tone="ctrl" dashed />
+  <Ln points="870,248 870,205" tone="ctrl" dashed />
+</Figure>

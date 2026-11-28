@@ -1,0 +1,46 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={1} w={960} h={540} title="Arquitectura de origen: clúster Kubernetes on-premise de ACME Technologies" caption="El tráfico entra por un firewall y un balanceador L4 (F5/HAProxy) hacia ingress-nginx. El estado vive en StatefulSets respaldados por Ceph/NFS, las imágenes en Harbor y los despliegues los ejecutan runners de GitLab dentro del datacenter.">
+  <Grp x={225} y={15} w={720} h={510} kind="dc" label="ACME Technologies — Datacenter on-premise" />
+  <Grp x={245} y={50} w={495} h={455} kind="k8s" label="Clúster Kubernetes · kubeadm v1.29 · containerd · Calico" />
+  <Grp x={265} y={80} w={455} h={110} kind="generic" label="Control plane (3 nodos) — etcd apilado" />
+  <Ico x={355} y={135} name="kubernetes" kind="tech" label="cp-01" sub="apiserver · etcd" />
+  <Ico x={492} y={135} name="kubernetes" kind="tech" label="cp-02" sub="apiserver · etcd" />
+  <Ico x={630} y={135} name="kubernetes" kind="tech" label="cp-03" sub="apiserver · etcd" />
+  <Grp x={265} y={205} w={455} h={285} kind="generic" label="Worker nodes (4) — Deployments · StatefulSets · DaemonSets" />
+  <Ico x={325} y={262} name="nginx" kind="tech" label="ingress-nginx" sub="DaemonSet" />
+  <Ico x={440} y={262} name="react" kind="tech" label="frontend" sub="Deployment ×3" />
+  <Ico x={555} y={262} name="springboot" kind="tech" label="backend" sub="Spring Boot ×4" />
+  <Ico x={665} y={262} name="redis" kind="tech" label="redis" sub="StatefulSet" />
+  <Ico x={325} y={385} name="postgresql" kind="tech" label="postgresql" sub="StatefulSet + PVC" />
+  <Ico x={440} y={385} name="prometheus" kind="tech" label="prometheus" sub="kube-prometheus-stack" />
+  <Ico x={555} y={385} name="grafana" kind="tech" label="grafana" sub="dashboards" />
+  <Ico x={665} y={385} name="documents" kind="gen" label="ConfigMaps / Secrets" sub="Secrets en base64" />
+  <text x={280} y={472} class="dg-muted dg-mono">StorageClass: ceph-rbd (RWO, default) · nfs-client (RWX)</text>
+
+  <Ico x={55} y={262} name="users" kind="gen" label="Usuarios" sub="Internet / VPN corp." />
+  <Ico x={160} y={262} name="firewall" kind="gen" label="Firewall + F5" sub="VIP 10.0.0.10" />
+  <Ico x={848} y={95} name="harbor" kind="tech" label="Harbor" sub="registry privado" />
+  <Ico x={848} y={215} name="gitlab" kind="tech" label="GitLab CI" sub="runners on-prem" />
+  <Ico x={848} y={335} name="ceph" kind="tech" label="Ceph RBD / NFS" sub="almacenamiento" />
+  <Ico x={848} y={450} name="server" kind="gen" label="DNS + NTP" sub="BIND / AD" />
+
+  <Ln points="77,262 138,262" tone="accent" />
+  <Ln points="182,262 303,262" tone="accent" label="HTTPS" lx={242} ly={255} />
+  <Ln points="347,262 418,262" tone="accent" />
+  <Ln points="462,262 533,262" tone="accent" />
+  <Ln points="577,262 643,262" />
+  <Ln d="M 555 316 L 555 343 L 325 343 L 325 363" />
+  <Ln points="440,363 440,320" tone="ctrl" dashed label="scrape" lx={446} ly={336} anchor="start" />
+  <Ln points="533,385 462,385" tone="ctrl" dashed />
+  <Ln d="M 826 95 L 752 95 L 752 240 L 722 240" tone="data" dashed label="pull" lx={758} ly={170} anchor="start" />
+  <Ln d="M 826 215 L 795 215 L 795 160 L 722 160" tone="ctrl" dashed label="deploy" lx={800} ly={190} anchor="start" />
+  <Ln points="826,335 722,335" tone="data" dashed label="PVs" lx={775} ly={328} />
+  <Ln points="826,450 722,450" dashed label="DNS / NTP" lx={775} ly={443} />
+</Figure>

@@ -1,0 +1,66 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+---
+<Figure n={2} w={1000} h={700} title="Arquitectura destino en AWS: Amazon EKS en una VPC multi-AZ" caption="Se dibujan 2 de las 3 zonas de disponibilidad para que se lea mejor. El ALB envía el tráfico directamente a las IPs de los pods (target-type ip). Los nodos solo viven en subredes privadas, y la salida a Internet pasa por NAT Gateways (uno por AZ). ECR, Secrets Manager y S3 se consumen por VPC endpoints.">
+  <Grp x={120} y={15} w={865} h={670} kind="cloud" label="AWS Cloud" />
+  <Grp x={135} y={48} w={835} h={622} kind="region" label="Región us-east-1" />
+  <Grp x={150} y={80} w={620} h={575} kind="vpc" label="VPC acme-prod · 10.20.0.0/16" />
+  <Grp x={200} y={105} w={270} h={535} kind="az" label="AZ us-east-1a" />
+  <Grp x={485} y={105} w={270} h={535} kind="az" label="AZ us-east-1b" />
+  <Grp x={215} y={135} w={240} h={120} kind="public" label="Public · 10.20.0.0/20" />
+  <Grp x={500} y={135} w={240} h={120} kind="public" label="Public · 10.20.16.0/20" />
+  <Grp x={215} y={275} w={240} h={165} kind="private" label="Private app · 10.20.48.0/20" />
+  <Grp x={500} y={275} w={240} h={165} kind="private" label="Private app · 10.20.64.0/20" />
+  <Grp x={215} y={455} w={240} h={170} kind="private" label="Private data · 10.20.96.0/24" />
+  <Grp x={500} y={455} w={240} h={170} kind="private" label="Private data · 10.20.97.0/24" />
+
+  <Ico x={290} y={195} name="alb" label="Application LB" sub="nodo AZ a" />
+  <Ico x={400} y={195} name="nat" label="NAT Gateway" />
+  <Ico x={575} y={195} name="alb" label="Application LB" sub="nodo AZ b" />
+  <Ico x={685} y={195} name="nat" label="NAT Gateway" />
+  <Ico x={265} y={360} name="ec2" label="Nodo EC2" sub="Managed Node Group" />
+  <Ico x={395} y={360} name="kubernetes" kind="tech" label="Pods" sub="IPs de la VPC" />
+  <Ico x={575} y={360} name="ec2" label="Nodo EC2" sub="Karpenter" />
+  <Ico x={680} y={360} name="kubernetes" kind="tech" label="Pods" sub="IPs de la VPC" />
+  <Ico x={290} y={525} name="rds" label="RDS PostgreSQL" sub="primary" />
+  <Ico x={395} y={525} name="elasticache" label="ElastiCache" sub="primary" />
+  <Ico x={575} y={525} name="rds" label="RDS PostgreSQL" sub="standby" />
+  <Ico x={680} y={525} name="elasticache" label="ElastiCache" sub="réplica" />
+
+  <Ico x={150} y={220} name="igw" size={34} label="IGW" />
+  <Ico x={770} y={400} name="vpce" size={34} label="VPC endpoints" />
+  <Ico x={150} y={560} name="vpn" size={34} label="Site-to-Site VPN" />
+
+  <Ico x={868} y={130} name="eks" label="Amazon EKS" sub="control plane AWS" />
+  <Ico x={868} y={215} name="ecr" label="Amazon ECR" />
+  <Ico x={868} y={300} name="secrets-manager" label="Secrets Manager" />
+  <Ico x={868} y={385} name="s3" label="Amazon S3" sub="backups Velero" />
+  <Ico x={868} y={470} name="cloudwatch" label="CloudWatch" />
+  <Ico x={868} y={555} name="amp" label="Managed Prometheus" />
+
+  <Ico x={55} y={300} name="users" kind="gen" label="Usuarios" />
+  <Ico x={55} y={170} name="route53" label="Route 53" sub="app.acme.com" />
+  <Ico x={55} y={430} name="acm" label="ACM" sub="TLS del ALB" />
+  <Ico x={55} y={560} name="office-building" kind="gen" label="ACME DC" />
+
+  <Ln points="55,278 55,224" dashed label="DNS" lx={62} ly={255} anchor="start" />
+  <Ln d="M 77 300 L 105 300 L 105 220 L 131 220" tone="accent" />
+  <Ln d="M 169 220 L 232 220 L 232 195 L 268 195" tone="accent" label="HTTPS" lx={200} ly={213} />
+  <Ln d="M 300 217 L 300 265 L 395 265 L 395 338" tone="accent" label="target-type: ip" lx={348} ly={260} />
+  <Ln d="M 585 217 L 585 265 L 680 265 L 680 338" tone="accent" />
+  <Ln d="M 380 412 L 380 446 L 290 446 L 290 503" />
+  <Ln d="M 408 412 L 408 503" />
+  <Ln d="M 290 578 L 290 598 L 575 598 L 575 578" tone="data" dashed both label="replicación síncrona Multi-AZ" lx={432} ly={594} />
+  <Ln d="M 405 578 L 405 614 L 690 614 L 690 578" tone="data" dashed label="replicación asíncrona" lx={548} ly={610} />
+  <Ln points="702,368 752,394" dashed />
+  <Ln points="788,392 846,222" dashed />
+  <Ln points="788,400 846,302" dashed />
+  <Ln points="788,406 846,384" dashed />
+  <Ln d="M 846 135 L 782 135 L 782 330 L 742 330" tone="ctrl" dashed label="API privada" lx={814} ly={128} />
+  <Ln points="77,560 131,560" tone="data" dashed both />
+</Figure>

@@ -1,0 +1,38 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+const before = [
+  { n: 'client', k: 'gen', l: 'Cliente', s: 'https://app.acme.local' },
+  { n: 'server', k: 'gen', l: 'DNS interno', s: 'BIND: app → VIP 10.0.0.10' },
+  { n: 'firewall', k: 'gen', l: 'F5 / HAProxy (L4)', s: 'VIP → NodePort 30443 en cada nodo' },
+  { n: 'nginx', k: 'tech', l: 'ingress-nginx', s: 'termina TLS · enruta por host/path' },
+  { n: 'kubernetes', k: 'tech', l: 'Service ClusterIP → Pod', s: 'kube-proxy (iptables) · Pod 192.168.x.x (overlay)' },
+];
+const after = [
+  { n: 'client', k: 'gen', l: 'Cliente', s: 'https://app.acme.com' },
+  { n: 'route53', k: 'aws', l: 'Route 53', s: 'alias → ALB (weighted durante el cutover)' },
+  { n: 'alb', k: 'aws', l: 'Application Load Balancer', s: 'TLS con ACM · subnets públicas · WAF opcional' },
+  { n: 'TG', k: 'badge', l: 'Target group (target-type: ip)', s: 'el AWS LB Controller registra las IPs de los pods' },
+  { n: 'kubernetes', k: 'tech', l: 'Pod 10.20.52.17', s: 'IP real de la VPC (Amazon VPC CNI)' },
+];
+---
+<Figure n={9} w={1000} h={540} title="Networking antes y después: el camino de un request" caption="On-premise, el request pasa por un VIP, un NodePort, ingress-nginx y kube-proxy antes de llegar a una IP de overlay. En EKS con target-type ip, el ALB entrega directamente a la IP del pod, que es una IP nativa de la VPC. Hay menos saltos y los Security Groups pueden aplicarse a nivel de pod.">
+  <Grp x={15} y={15} w={470} h={510} kind="generic" label="ANTES · on-premise (kubeadm + Calico)" />
+  <Grp x={515} y={15} w={470} h={510} kind="generic" label="DESPUÉS · Amazon EKS (VPC CNI + AWS LB Controller)" />
+  {before.map((s, i) => (
+    <g>
+      <Ico x={110} y={80 + i * 95} name={s.n} kind={s.k as any} color="#5A6B86" label={s.l} sub={s.s} labelPos="right" />
+      {i < before.length - 1 && <Ln points={`110,${104 + i * 95} 110,${151 + i * 95}`} tone="accent" />}
+    </g>
+  ))}
+  {after.map((s, i) => (
+    <g>
+      <Ico x={610} y={80 + i * 95} name={s.n} kind={s.k as any} color="#8C4FFF" label={s.l} sub={s.s} labelPos="right" />
+      {i < after.length - 1 && <Ln points={`610,${104 + i * 95} 610,${151 + i * 95}`} tone="accent" />}
+    </g>
+  ))}
+</Figure>

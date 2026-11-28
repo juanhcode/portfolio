@@ -1,0 +1,40 @@
+---
+import Figure from "../diagram/Figure.astro";
+import Ico from "../diagram/Ico.astro";
+import Grp from "../diagram/Grp.astro";
+import Ln from "../diagram/Ln.astro";
+import Box from "../diagram/Box.astro";
+import Step from "../diagram/Step.astro";
+const mermaid = `flowchart LR
+  subgraph OnPrem[On-premise]
+    APP1[backend] -->|escrituras| PG[(PostgreSQL 14<br/>wal_level=logical)]
+  end
+  subgraph AWS
+    RDS[(RDS PostgreSQL 16<br/>Multi-AZ)]
+    APP2[backend en EKS]
+  end
+  PG -- 1. pg_dump --schema-only --> RDS
+  PG -- 2. PUBLICATION / SUBSCRIPTION --> RDS
+  PG -. 2b. AWS DMS full load + CDC .-> RDS
+  APP2 -. 3. cutover .-> RDS
+  RDS -. rollback: replicación inversa .-> PG`;
+---
+<Figure n={8} w={1000} h={450} title="Migración de PostgreSQL a Amazon RDS con downtime mínimo" caption="Primero se crea el esquema y después se replica con CDC hasta que el lag llega a cero. El downtime se limita al momento en que las escrituras pasan de un lado a otro. La replicación lógica no copia DDL ni el estado de las secuencias, así que eso se resuelve aparte." mermaid={mermaid}>
+  <Grp x={20} y={60} w={250} h={300} kind="dc" label="On-premise" />
+  <Grp x={730} y={60} w={250} h={300} kind="cloud" label="AWS" />
+  <Ico x={145} y={120} name="springboot" kind="tech" label="backend" sub="escribe en el origen" />
+  <Ico x={145} y={250} name="postgresql" kind="tech" label="PostgreSQL 14" sub="wal_level=logical" />
+  <Ico x={855} y={120} name="springboot" kind="tech" label="backend (EKS)" sub="tras el cutover" />
+  <Ico x={855} y={250} name="rds" label="RDS PostgreSQL 16" sub="Multi-AZ" />
+  <Ico x={500} y={318} name="dms" label="AWS DMS" />
+
+  <Ln points="145,172 145,228" tone="accent" label="escrituras" lx={153} ly={204} anchor="start" />
+  <Ln points="855,172 855,228" tone="accent" dashed label="③ cutover" lx={863} ly={204} anchor="start" />
+  <Ln d="M 167 238 L 300 238 L 300 175 L 700 175 L 700 238 L 833 238" label="① esquema: pg_dump --schema-only | psql" lx={500} ly={169} />
+  <Ln points="167,250 833,250" tone="data" label="② carga inicial + CDC: PUBLICATION → SUBSCRIPTION" lx={500} ly={244} />
+  <Ln d="M 167 262 L 300 262 L 300 318 L 478 318" tone="data" dashed />
+  <Ln d="M 522 318 L 700 318 L 700 262 L 833 262" tone="data" dashed />
+  <text x={500} y={292} text-anchor="middle" class="dg-ln-label">alternativa ②: full load + CDC administrado</text>
+  <Ln d="M 855 300 L 855 375 L 145 375 L 145 300" tone="danger" dashed label="rollback: replicación inversa RDS → on-prem" lx={500} ly={371} />
+  <Box x={250} y={395} w={500} h={46} tone="ok" align="middle" title="④ Validación antes y después del cutover" lines={['conteo de filas · checksums por tabla · lag = 0 · secuencias sincronizadas']} />
+</Figure>
