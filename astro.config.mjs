@@ -1,9 +1,22 @@
 import { defineConfig } from 'astro/config';
 import tailwind from '@astrojs/tailwind';
 import mdx from '@astrojs/mdx';
+import sitemap from '@astrojs/sitemap';
+
+// Las versiones en/de de los artículos aún no están traducidas: muestran el
+// texto en español y apuntan con canonical a la versión /articles/<slug>/.
+// No se incluyen en el sitemap para no ofrecer contenido duplicado.
+const untranslatedArticle = /^https:\/\/www\.juanhoyos\.tech\/(en|de)\/articles\/[^/]+\/$/;
 
 export default defineConfig({
-  integrations: [tailwind(), mdx()],
+  site: 'https://www.juanhoyos.tech',
+  integrations: [
+    tailwind(),
+    mdx(),
+    sitemap({
+      filter: (page) => !untranslatedArticle.test(page),
+    }),
+  ],
   i18n: {
     locales: ['es', 'en', 'de'],
     defaultLocale: 'es',

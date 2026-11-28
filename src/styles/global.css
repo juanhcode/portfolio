@@ -360,3 +360,14 @@ html.light .dg-grp-k8s .dg-grp-label { fill: #2456C2; }
 .dg-svg .dg-pill { fill: rgb(var(--dg-accent) / 0.14); stroke: rgb(var(--dg-accent) / 0.6); }
 .article-prose ul.contains-task-list { list-style: none; padding-left: 0.2rem; }
 .article-prose li.task-list-item input[type="checkbox"] { margin-right: 0.5rem; accent-color: rgb(var(--a-accent)); transform: translateY(1px); }
+
+/* Sugerencia de idioma (reemplaza la redirección automática) */
+.lang-suggest {
+  position: fixed; left: 50%; bottom: 5.5rem; transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0.9rem; border-radius: 999px;
+  font-size: 0.78rem; color: rgb(var(--text-300)); background: rgb(var(--color-base-800));
+  border: 1px solid rgb(var(--color-base-600)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.lang-suggest a { color: rgb(var(--text-strong)); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.lang-suggest button { color: rgb(var(--text-500)); font-size: 1rem; line-height: 1; }
+@media (min-width: 1024px) { .lang-suggest { bottom: 1.5rem; } }

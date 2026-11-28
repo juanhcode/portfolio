@@ -5,6 +5,7 @@ import Tag from '../ui/Tag.astro';
 import Defs from '../articles/diagram/Defs.astro';
 import { getLangFromUrl, localizedPath } from '../../i18n/config';
 import { useTranslations } from '../../i18n/ui';
+import { person, SITE_URL } from '../../lib/seo';
 
 interface Props {
   article: any;
@@ -26,6 +27,37 @@ const words = (article.body as string)
   .filter(Boolean).length;
 const minutes = Math.max(1, Math.round(words / 200));
 
+// SEO: las versiones en/de aún no están traducidas → canonical a la versión en español.
+const canonicalPath = `/articles/${article.slug}/`;
+const ogImage = article.data.image ?? '/og/default.png';
+const techArticle = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: article.data.title,
+  alternativeHeadline: article.data.subtitle,
+  description: article.data.description,
+  image: `${SITE_URL}${ogImage}`,
+  datePublished: article.data.publishDate.toISOString(),
+  dateModified: (article.data.updatedDate ?? article.data.publishDate).toISOString(),
+  inLanguage: 'es',
+  keywords: article.data.tags.join(', '),
+  wordCount: words,
+  timeRequired: `PT${minutes}M`,
+  url: `${SITE_URL}${canonicalPath}`,
+  mainEntityOfPage: `${SITE_URL}${canonicalPath}`,
+  author: person,
+  publisher: person,
+};
+const breadcrumbs = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Inicio', item: `${SITE_URL}/` },
+    { '@type': 'ListItem', position: 2, name: 'Artículos', item: `${SITE_URL}/articles/` },
+    { '@type': 'ListItem', position: 3, name: article.data.title, item: `${SITE_URL}${canonicalPath}` },
+  ],
+};
+
 const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
   timeZone: 'UTC',
   day: 'numeric',
@@ -34,7 +66,20 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
 }).format(article.data.publishDate);
 ---
 
-<BaseLayout title={`${article.data.title} | Juan Hoyos`} description={article.data.description}>
+<BaseLayout
+  title={`${article.data.seoTitle ?? article.data.title} | Juan Hoyos`}
+  description={article.data.description}
+  type="article"
+  image={ogImage}
+  imageAlt={article.data.imageAlt ?? article.data.title}
+  canonicalPath={canonicalPath}
+  alternates={false}
+  contentLang="es"
+  publishedTime={article.data.publishDate}
+  modifiedTime={article.data.updatedDate}
+  tags={article.data.tags}
+  jsonLd={[techArticle, breadcrumbs]}
+>
   <div id="read-progress" aria-hidden="true"></div>
   <Defs />
 
@@ -60,7 +105,7 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
       )}
       <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500">
         <span>Juan Manuel Hoyos Contreras</span>
-        <span>{dateLabel}</span>
+        <time datetime={article.data.publishDate.toISOString()}>{dateLabel}</time>
         <span>{minutes} {t('articles.minutes')}</span>
       </div>
       <div class="mt-6 h-px w-16 bg-base-600"></div>

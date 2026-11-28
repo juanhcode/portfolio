@@ -6,8 +6,14 @@ const articles = defineCollection({
   schema: z.object({
     title: z.string(),
     subtitle: z.string().optional(),
+    // Título para buscadores (<title>), si el H1 no sirve para eso (idioma, longitud).
+    seoTitle: z.string().optional(),
     description: z.string(),
     publishDate: z.coerce.date(),
+    updatedDate: z.coerce.date().optional(),
+    // Imagen para Open Graph / Twitter (1200×630), relativa a public/.
+    image: z.string().optional(),
+    imageAlt: z.string().optional(),
     tags: z.array(z.string()).default([]),
     draft: z.boolean().default(false),
     externalUrl: z.string().url().optional(),

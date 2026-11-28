@@ -6,9 +6,16 @@ import Education from '../sections/Education.astro';
 import TechStack from '../sections/TechStack.astro';
 import Languages from '../sections/Languages.astro';
 import Footer from '../layout/Footer.astro';
+import { person } from '../../lib/seo';
+
+const profilePage = {
+  '@context': 'https://schema.org',
+  '@type': 'ProfilePage',
+  mainEntity: person,
+};
 ---
 
-<BaseLayout>
+<BaseLayout jsonLd={profilePage}>
   <About />
   <Experience />
   <Education />

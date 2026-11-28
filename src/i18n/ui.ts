@@ -33,8 +33,8 @@ export const ui = {
     'footer.builtWith': 'Construido con Astro & Tailwind CSS.',
 
     // Meta por defecto
-    'meta.home.title': 'Juan Hoyos | Portafolio',
-    'meta.home.description': 'Portafolio profesional de Juan Manuel Hoyos Contreras - Backend & Cloud Engineer',
+    'meta.home.title': 'Juan Manuel Hoyos Contreras | Backend & Cloud Engineer (AWS)',
+    'meta.home.description': 'Juan Manuel Hoyos Contreras, Backend & Cloud Engineer en Colombia: AWS, Kubernetes, Terraform y DevOps. Proyectos, certificaciones, charlas y artículos técnicos.',
 
     // About
     'about.heading': 'Sobre mí',
@@ -97,7 +97,7 @@ export const ui = {
     // Talks
     'talks.title': 'Charlas & Ponencias',
     'talks.subtitle': 'Conferencias, meetups y eventos en los que he participado como ponente',
-    'talks.meta.description': 'Conferencias, meetups y eventos',
+    'talks.meta.description': 'Charlas y ponencias de Juan Hoyos sobre AWS, serverless, GitOps y comunidades cloud en conferencias y meetups.',
     'talks.view': 'Ver charla',
     'talks.back': 'Volver a Charlas',
     'talks.slides': 'Ver slides',
@@ -114,13 +114,13 @@ export const ui = {
     // Certifications
     'certs.title': 'Certificaciones',
     'certs.subtitle': 'Mi aprendizaje continuo en cloud, DevOps y desarrollo, respaldado por credenciales verificables',
-    'certs.meta.description': 'Certificaciones profesionales e insignias',
+    'certs.meta.description': 'Certificaciones e insignias de Juan Hoyos en AWS, Google Cloud y Linux Foundation, con enlaces de verificación en Credly.',
     'certs.all': 'Todas',
 
     // Projects
     'projects.title': 'Arquitecturas & Proyectos',
     'projects.subtitle': 'Todos los proyectos clave y diseños de arquitectura',
-    'projects.meta.description': 'Arquitecturas y proyectos de software',
+    'projects.meta.description': 'Arquitecturas cloud y proyectos de software de Juan Hoyos: microservicios, CI/CD, data lakes e infraestructura en AWS.',
     'projects.featured': 'Destacado',
     'projects.code': 'Código',
     'projects.demo': 'Demo',
@@ -128,7 +128,7 @@ export const ui = {
     // Articles
     'articles.title': 'Artículos',
     'articles.subtitle': 'Publicaciones técnicas y reflexiones sobre ingeniería de software',
-    'articles.meta.description': 'Publicaciones técnicas',
+    'articles.meta.description': 'Artículos técnicos de Juan Hoyos sobre AWS, Kubernetes, arquitectura de software, DevOps y migración a la nube.',
     'articles.read': 'Leer artículo',
     'articles.back': 'Volver a Artículos',
     'articles.toc': 'Tabla de contenidos',
@@ -138,12 +138,12 @@ export const ui = {
     // Repositories
     'repos.title': 'Repositorios Destacados',
     'repos.subtitle': 'Open source y proyectos públicos en GitHub',
-    'repos.meta.description': 'Repositorios open source en GitHub',
+    'repos.meta.description': 'Repositorios open source de Juan Hoyos en GitHub: módulos de Terraform, constructs de CDK, plantillas GitOps y más.',
 
     // Community
     'community.title': 'Comunidad',
     'community.subtitle': 'Mi participación en la comunidad tech, open source y mentoría',
-    'community.meta.description': 'Contribuciones a la comunidad tech',
+    'community.meta.description': 'Contribuciones de Juan Hoyos a la comunidad tech: AWS Cloud Club, eventos, mentorías y divulgación cloud.',
     'community.opensource.type': 'Open Source',
     'community.opensource.title': 'Contribuciones a proyectos open source',
     'community.opensource.desc': 'Mantenedor de módulos Terraform para AWS y contribuidor activo en herramientas del ecosistema Kubernetes y DevOps.',
@@ -160,7 +160,7 @@ export const ui = {
     // Contact
     'contact.title': 'Contacto',
     'contact.subtitle': '¿Tienes un proyecto en mente o quieres conectar? Hablemos.',
-    'contact.meta.description': 'Ponte en contacto conmigo',
+    'contact.meta.description': 'Contacta a Juan Manuel Hoyos Contreras para proyectos cloud, consultoría en AWS, charlas o colaboraciones.',
   },
 
   en: {
@@ -186,8 +186,8 @@ export const ui = {
     'common.back': 'Back',
     'footer.builtWith': 'Built with Astro & Tailwind CSS.',
 
-    'meta.home.title': 'Juan Hoyos | Portfolio',
-    'meta.home.description': 'Professional portfolio of Juan Manuel Hoyos Contreras - Backend & Cloud Engineer',
+    'meta.home.title': 'Juan Manuel Hoyos Contreras | Backend & Cloud Engineer (AWS)',
+    'meta.home.description': 'Juan Manuel Hoyos Contreras, Backend & Cloud Engineer from Colombia: AWS, Kubernetes, Terraform and DevOps. Projects, certifications, talks and technical articles.',
 
     'about.heading': 'About me',
     'about.role': 'Backend & Cloud Engineer | Java | AWS | Docker | Kubernetes',
@@ -244,7 +244,7 @@ export const ui = {
 
     'talks.title': 'Talks & Speaking',
     'talks.subtitle': 'Conferences, meetups and events where I have participated as a speaker',
-    'talks.meta.description': 'Conferences, meetups and events',
+    'talks.meta.description': 'Talks by Juan Hoyos on AWS, serverless, GitOps and cloud communities at conferences and meetups.',
     'talks.view': 'View talk',
     'talks.back': 'Back to Talks',
     'talks.slides': 'View slides',
@@ -260,19 +260,19 @@ export const ui = {
 
     'certs.title': 'Certifications',
     'certs.subtitle': 'My continuous learning in cloud, DevOps and development, backed by verifiable credentials',
-    'certs.meta.description': 'Professional certifications and badges',
+    'certs.meta.description': 'Certifications and badges of Juan Hoyos in AWS, Google Cloud and the Linux Foundation, verifiable on Credly.',
     'certs.all': 'All',
 
     'projects.title': 'Architectures & Projects',
     'projects.subtitle': 'All key projects and architecture designs',
-    'projects.meta.description': 'Software architectures and projects',
+    'projects.meta.description': 'Cloud architectures and software projects by Juan Hoyos: microservices, CI/CD, data lakes and AWS infrastructure.',
     'projects.featured': 'Featured',
     'projects.code': 'Code',
     'projects.demo': 'Demo',
 
     'articles.title': 'Articles',
     'articles.subtitle': 'Technical publications and reflections on software engineering',
-    'articles.meta.description': 'Technical publications',
+    'articles.meta.description': 'Technical articles by Juan Hoyos on AWS, Kubernetes, software architecture, DevOps and cloud migration.',
     'articles.read': 'Read article',
     'articles.back': 'Back to Articles',
     'articles.toc': 'Table of contents',
@@ -281,11 +281,11 @@ export const ui = {
 
     'repos.title': 'Featured Repositories',
     'repos.subtitle': 'Open source and public projects on GitHub',
-    'repos.meta.description': 'Open source repositories on GitHub',
+    'repos.meta.description': 'Open source repositories by Juan Hoyos on GitHub: Terraform modules, CDK constructs, GitOps templates and more.',
 
     'community.title': 'Community',
     'community.subtitle': 'My involvement in the tech community, open source and mentoring',
-    'community.meta.description': 'Contributions to the tech community',
+    'community.meta.description': 'Contributions of Juan Hoyos to the tech community: AWS Cloud Club, events, mentoring and cloud outreach.',
     'community.opensource.type': 'Open Source',
     'community.opensource.title': 'Contributions to open source projects',
     'community.opensource.desc': 'Maintainer of Terraform modules for AWS and active contributor to tools in the Kubernetes and DevOps ecosystem.',
@@ -301,7 +301,7 @@ export const ui = {
 
     'contact.title': 'Contact',
     'contact.subtitle': 'Have a project in mind or want to connect? Let\u2019s talk.',
-    'contact.meta.description': 'Get in touch with me',
+    'contact.meta.description': 'Get in touch with Juan Manuel Hoyos Contreras for cloud projects, AWS consulting, talks or collaborations.',
   },
 
   de: {
@@ -327,8 +327,8 @@ export const ui = {
     'common.back': 'Zurück',
     'footer.builtWith': 'Erstellt mit Astro & Tailwind CSS.',
 
-    'meta.home.title': 'Juan Hoyos | Portfolio',
-    'meta.home.description': 'Professionelles Portfolio von Juan Manuel Hoyos Contreras - Backend & Cloud Engineer',
+    'meta.home.title': 'Juan Manuel Hoyos Contreras | Backend & Cloud Engineer (AWS)',
+    'meta.home.description': 'Juan Manuel Hoyos Contreras, Backend & Cloud Engineer aus Kolumbien: AWS, Kubernetes, Terraform und DevOps. Projekte, Zertifizierungen, Vorträge und Fachartikel.',
 
     'about.heading': 'Über mich',
     'about.role': 'Backend & Cloud Engineer | Java | AWS | Docker | Kubernetes',
@@ -385,7 +385,7 @@ export const ui = {
 
     'talks.title': 'Vorträge & Reden',
     'talks.subtitle': 'Konferenzen, Meetups und Veranstaltungen, an denen ich als Sprecher teilgenommen habe',
-    'talks.meta.description': 'Konferenzen, Meetups und Veranstaltungen',
+    'talks.meta.description': 'Vorträge von Juan Hoyos über AWS, Serverless, GitOps und Cloud-Communities auf Konferenzen und Meetups.',
     'talks.view': 'Vortrag ansehen',
     'talks.back': 'Zurück zu Vorträgen',
     'talks.slides': 'Folien ansehen',
@@ -401,19 +401,19 @@ export const ui = {
 
     'certs.title': 'Zertifizierungen',
     'certs.subtitle': 'Mein kontinuierliches Lernen in Cloud, DevOps und Entwicklung, belegt durch verifizierbare Nachweise',
-    'certs.meta.description': 'Berufliche Zertifizierungen und Badges',
+    'certs.meta.description': 'Zertifizierungen und Badges von Juan Hoyos in AWS, Google Cloud und der Linux Foundation, verifizierbar auf Credly.',
     'certs.all': 'Alle',
 
     'projects.title': 'Architekturen & Projekte',
     'projects.subtitle': 'Alle wichtigen Projekte und Architekturentwürfe',
-    'projects.meta.description': 'Softwarearchitekturen und Projekte',
+    'projects.meta.description': 'Cloud-Architekturen und Softwareprojekte von Juan Hoyos: Microservices, CI/CD, Data Lakes und AWS-Infrastruktur.',
     'projects.featured': 'Hervorgehoben',
     'projects.code': 'Code',
     'projects.demo': 'Demo',
 
     'articles.title': 'Artikel',
     'articles.subtitle': 'Technische Veröffentlichungen und Gedanken zur Softwaretechnik',
-    'articles.meta.description': 'Technische Veröffentlichungen',
+    'articles.meta.description': 'Fachartikel von Juan Hoyos über AWS, Kubernetes, Softwarearchitektur, DevOps und Cloud-Migration.',
     'articles.read': 'Artikel lesen',
     'articles.back': 'Zurück zu Artikeln',
     'articles.toc': 'Inhaltsverzeichnis',
@@ -422,11 +422,11 @@ export const ui = {
 
     'repos.title': 'Ausgewählte Repositories',
     'repos.subtitle': 'Open Source und öffentliche Projekte auf GitHub',
-    'repos.meta.description': 'Open-Source-Repositories auf GitHub',
+    'repos.meta.description': 'Open-Source-Repositories von Juan Hoyos auf GitHub: Terraform-Module, CDK-Constructs, GitOps-Vorlagen und mehr.',
 
     'community.title': 'Community',
     'community.subtitle': 'Mein Engagement in der Tech-Community, Open Source und Mentoring',
-    'community.meta.description': 'Beiträge zur Tech-Community',
+    'community.meta.description': 'Beiträge von Juan Hoyos zur Tech-Community: AWS Cloud Club, Events, Mentoring und Cloud-Wissensvermittlung.',
     'community.opensource.type': 'Open Source',
     'community.opensource.title': 'Beiträge zu Open-Source-Projekten',
     'community.opensource.desc': 'Maintainer von Terraform-Modulen für AWS und aktiver Mitwirkender an Tools im Kubernetes- und DevOps-Ökosystem.',
@@ -442,7 +442,7 @@ export const ui = {
 
     'contact.title': 'Kontakt',
     'contact.subtitle': 'Hast du ein Projekt im Kopf oder möchtest dich vernetzen? Lass uns reden.',
-    'contact.meta.description': 'Kontaktiere mich',
+    'contact.meta.description': 'Kontakt zu Juan Manuel Hoyos Contreras für Cloud-Projekte, AWS-Beratung, Vorträge oder Kooperationen.',
   },
 } as const;
 
