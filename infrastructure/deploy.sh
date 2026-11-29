@@ -15,7 +15,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 
 # Perfil AWS (coincide con el default de variables.tf; se puede sobreescribir).
-AWS_PROFILE="${AWS_PROFILE:-portfolio}"
+AWS_PROFILE="${AWS_PROFILE:-juanhoyos}"
 export AWS_PROFILE
 
 echo "==> Perfil AWS: $AWS_PROFILE"

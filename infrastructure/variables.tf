@@ -13,7 +13,7 @@ variable "aws_region" {
 variable "aws_profile" {
   description = "Perfil de AWS CLI a utilizar (configúralo localmente con 'aws configure --profile'). No se guardan credenciales en el repo."
   type        = string
-  default     = "portfolio"
+  default     = "juanhoyos"
 }
 
 variable "price_class" {

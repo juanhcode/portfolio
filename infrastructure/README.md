@@ -76,7 +76,7 @@ Configura un perfil de AWS CLI local (las credenciales **no** se guardan en el
 repositorio):
 
 ```bash
-aws configure --profile portfolio
+aws configure --profile juanhoyos
 ```
 
 Te pedirá Access Key, Secret, región (`us-east-1`) y formato (`json`).
@@ -144,7 +144,7 @@ invalidación total:
 
 ```bash
 DIST_ID=$(terraform -chdir=infrastructure output -raw cloudfront_distribution_id)
-aws cloudfront create-invalidation --profile portfolio \
+aws cloudfront create-invalidation --profile juanhoyos \
   --distribution-id "$DIST_ID" --paths "/*"
 ```
 
@@ -164,7 +164,7 @@ npm run infra:destroy
 > el destroy falla por objetos versionados, vacía el bucket primero:
 > ```bash
 > BUCKET=$(terraform -chdir=infrastructure output -raw bucket_name)
-> aws s3 rm "s3://$BUCKET" --recursive --profile portfolio
+> aws s3 rm "s3://$BUCKET" --recursive --profile juanhoyos
 > ```
 > y vuelve a ejecutar el destroy.
 
@@ -204,7 +204,7 @@ Decisiones que podrían generar costo y por qué se incluyen:
   Vacía el bucket manualmente (ver sección Destruir) y reintenta.
 
 - **`Error: profile not found`**
-  Configura el perfil: `aws configure --profile portfolio`, o ajusta
+  Configura el perfil: `aws configure --profile juanhoyos`, o ajusta
   `aws_profile` en `terraform.tfvars`.
 
 ---
