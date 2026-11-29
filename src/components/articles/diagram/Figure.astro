@@ -12,22 +12,34 @@ interface Props {
   minWidth?: number;
   mermaid?: string;
 }
-const { n, title, caption, w, h, minWidth = 720, mermaid } = Astro.props;
+import { getLangFromUrl } from '../../../i18n/config';
+import { translateDiagram, translateDiagramHtml } from '../../../i18n/diagrams';
+
+const { n, w, h, minWidth = 720 } = Astro.props;
+// Los textos de los diagramas se escriben en español; en /en y /de se traducen
+// al renderizar con el diccionario de src/i18n/diagrams.
+const lang = getLangFromUrl(Astro.url);
+const tr = (s?: string) => (s ? translateDiagram(s, lang) : s);
+const title = tr(Astro.props.title)!;
+const caption = tr(Astro.props.caption);
+const mermaid = tr(Astro.props.mermaid);
+const figLabel = { es: 'Figura', en: 'Figure', de: 'Abbildung' }[lang];
+const body = translateDiagramHtml(await Astro.slots.render('default'), lang);
 ---
 <figure class="dg-figure not-prose" id={`fig-${n}`}>
   <figcaption class="dg-figcap">
-    <span class="dg-fignum">Figura {n}</span>
+    <span class="dg-fignum">{figLabel} {n}</span>
     <span class="dg-figtitle">{title}</span>
   </figcaption>
   <div class="dg-scroll">
-    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Figura ${n}: ${title}`} style={`min-width:${minWidth}px`} class="dg-svg" font-family="Poppins, system-ui, sans-serif">
-      <slot />
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${figLabel} ${n}: ${title}`} style={`min-width:${minWidth}px`} class="dg-svg" font-family="Poppins, system-ui, sans-serif">
+      <Fragment set:html={body} />
     </svg>
   </div>
   {caption && <p class="dg-caption">{caption}</p>}
   {mermaid && (
     <details class="dg-mermaid">
-      <summary>Ver código Mermaid editable</summary>
+      <summary>{tr('Ver código Mermaid editable')}</summary>
       <pre><code>{mermaid}</code></pre>
     </details>
   )}

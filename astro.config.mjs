@@ -2,11 +2,20 @@ import { defineConfig } from 'astro/config';
 import tailwind from '@astrojs/tailwind';
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
+import { existsSync, readdirSync } from 'node:fs';
 
-// Las versiones en/de de los artículos aún no están traducidas: muestran el
-// texto en español y apuntan con canonical a la versión /articles/<slug>/.
-// No se incluyen en el sitemap para no ofrecer contenido duplicado.
-const untranslatedArticle = /^https:\/\/www\.juanhoyos\.tech\/(en|de)\/articles\/[^/]+\/$/;
+// Un artículo en /en o /de sin traducción (src/content/articles/<lang>/<slug>.mdx)
+// muestra el texto en español con canonical a /articles/<slug>/, así que no va al sitemap.
+const translated = (lang) => {
+  const dir = new URL(`./src/content/articles/${lang}/`, import.meta.url);
+  return existsSync(dir) ? readdirSync(dir).map((f) => f.replace(/\.mdx?$/, '')) : [];
+};
+const translations = { en: translated('en'), de: translated('de') };
+const articleUrl = /^https:\/\/www\.juanhoyos\.tech\/(en|de)\/articles\/([^/]+)\/$/;
+const untranslatedArticle = (page) => {
+  const m = page.match(articleUrl);
+  return Boolean(m) && !translations[m[1]].includes(m[2]);
+};
 
 export default defineConfig({
   site: 'https://www.juanhoyos.tech',
@@ -14,7 +23,7 @@ export default defineConfig({
     tailwind(),
     mdx(),
     sitemap({
-      filter: (page) => !untranslatedArticle.test(page),
+      filter: (page) => !untranslatedArticle(page),
     }),
   ],
   i18n: {

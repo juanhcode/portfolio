@@ -6,12 +6,14 @@ import Defs from '../articles/diagram/Defs.astro';
 import { getLangFromUrl, localizedPath } from '../../i18n/config';
 import { useTranslations } from '../../i18n/ui';
 import { person, SITE_URL } from '../../lib/seo';
+import type { LocalizedArticle } from '../../lib/articles';
 
 interface Props {
-  article: any;
+  entry: LocalizedArticle;
 }
 
-const { article } = Astro.props;
+const { entry } = Astro.props;
+const { article, slug, translated, available } = entry;
 const lang = getLangFromUrl(Astro.url);
 const t = useTranslations(lang);
 const localeMap = { es: 'es-ES', en: 'en-US', de: 'de-DE' } as const;
@@ -27,8 +29,21 @@ const words = (article.body as string)
   .filter(Boolean).length;
 const minutes = Math.max(1, Math.round(words / 200));
 
-// SEO: las versiones en/de aún no están traducidas → canonical a la versión en español.
-const canonicalPath = `/articles/${article.slug}/`;
+// SEO: si el artículo existe en el idioma de la URL, la página es canónica de sí misma;
+// si no (se muestra el original en español), el canonical apunta a la versión en español.
+const contentLang = translated ? lang : 'es';
+const canonicalPath = `${localizedPath(`/articles/${slug}`, contentLang)}/`;
+const hasAllLangs = (['es', 'en', 'de'] as const).every((l) => available.includes(l));
+const crumbs = {
+  es: ['Inicio', 'Artículos'],
+  en: ['Home', 'Articles'],
+  de: ['Startseite', 'Artikel'],
+}[contentLang];
+const copyLabels = {
+  es: ['Copiar', 'Copiado'],
+  en: ['Copy', 'Copied'],
+  de: ['Kopieren', 'Kopiert'],
+}[lang];
 const ogImage = article.data.image ?? '/og/default.png';
 const techArticle = {
   '@context': 'https://schema.org',
@@ -39,7 +54,7 @@ const techArticle = {
   image: `${SITE_URL}${ogImage}`,
   datePublished: article.data.publishDate.toISOString(),
   dateModified: (article.data.updatedDate ?? article.data.publishDate).toISOString(),
-  inLanguage: 'es',
+  inLanguage: contentLang,
   keywords: article.data.tags.join(', '),
   wordCount: words,
   timeRequired: `PT${minutes}M`,
@@ -52,8 +67,8 @@ const breadcrumbs = {
   '@context': 'https://schema.org',
   '@type': 'BreadcrumbList',
   itemListElement: [
-    { '@type': 'ListItem', position: 1, name: 'Inicio', item: `${SITE_URL}/` },
-    { '@type': 'ListItem', position: 2, name: 'Artículos', item: `${SITE_URL}/articles/` },
+    { '@type': 'ListItem', position: 1, name: crumbs[0], item: `${SITE_URL}${localizedPath('/', contentLang)}` },
+    { '@type': 'ListItem', position: 2, name: crumbs[1], item: `${SITE_URL}${localizedPath('/articles', contentLang)}/` },
     { '@type': 'ListItem', position: 3, name: article.data.title, item: `${SITE_URL}${canonicalPath}` },
   ],
 };
@@ -73,8 +88,8 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
   image={ogImage}
   imageAlt={article.data.imageAlt ?? article.data.title}
   canonicalPath={canonicalPath}
-  alternates={false}
-  contentLang="es"
+  alternates={hasAllLangs}
+  contentLang={contentLang}
   publishedTime={article.data.publishDate}
   modifiedTime={article.data.updatedDate}
   tags={article.data.tags}
@@ -135,7 +150,7 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
       </nav>
     )}
 
-    <div class="article-prose">
+    <div class="article-prose" lang={contentLang}>
       <Content />
     </div>
   </article>
@@ -146,8 +161,8 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
 
   <Footer />
 
-  <script is:inline>
-    (function () {
+  <script is:inline data-labels={JSON.stringify(copyLabels)}>
+    (function (labels) {
       var bar = document.getElementById('read-progress');
       var top = document.getElementById('to-top');
       var links = Array.prototype.slice.call(document.querySelectorAll('#toc-float a'));
@@ -171,12 +186,12 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'copy-btn';
-        btn.textContent = 'Copiar';
+        btn.textContent = labels[0];
         btn.addEventListener('click', function () {
           var code = pre.querySelector('code');
           navigator.clipboard.writeText(code ? code.innerText : pre.innerText).then(function () {
-            btn.textContent = 'Copiado';
-            setTimeout(function () { btn.textContent = 'Copiar'; }, 1400);
+            btn.textContent = labels[1];
+            setTimeout(function () { btn.textContent = labels[0]; }, 1400);
           });
         });
         var wrap = document.createElement('div');
@@ -185,6 +200,6 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
         wrap.appendChild(pre);
         wrap.appendChild(btn);
       });
-    })();
+    })(JSON.parse(document.currentScript.dataset.labels));
   </script>
 </BaseLayout>

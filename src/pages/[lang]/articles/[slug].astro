@@ -1,19 +1,20 @@
 ---
-import { getCollection } from 'astro:content';
 import ArticleDetailView from '../../../components/views/ArticleDetailView.astro';
+import { getLocalizedArticles } from '../../../lib/articles';
 
 export async function getStaticPaths() {
-  const articles = await getCollection('articles', ({ data }) => !data.draft && !data.externalUrl);
-  const langs = ['en', 'de'];
-  return langs.flatMap((lang) =>
-    articles.map((article) => ({
-      params: { lang, slug: article.slug },
-      props: { article },
-    }))
+  const langs = ['en', 'de'] as const;
+  const paths = await Promise.all(
+    langs.map(async (lang) =>
+      (await getLocalizedArticles(lang))
+        .filter(({ article }) => !article.data.externalUrl)
+        .map((entry) => ({ params: { lang, slug: entry.slug }, props: { entry } }))
+    )
   );
+  return paths.flat();
 }
 
-const { article } = Astro.props;
+const { entry } = Astro.props;
 ---
 
-<ArticleDetailView article={article} />
+<ArticleDetailView entry={entry} />

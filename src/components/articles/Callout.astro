@@ -7,16 +7,40 @@ interface Props {
   type?: 'info' | 'tip' | 'warning' | 'danger' | 'prod' | 'lab' | 'cost';
   title?: string;
 }
+import { getLangFromUrl } from '../../i18n/config';
+
 const { type = 'info', title } = Astro.props;
-const defaults: Record<string, string> = {
-  info: 'Nota',
-  tip: 'Recomendación',
-  warning: 'Atención',
-  danger: 'Comando destructivo',
-  prod: 'Configuración recomendada para producción',
-  lab: 'Ejemplo didáctico',
-  cost: 'Impacto en costos',
+const lang = getLangFromUrl(Astro.url);
+const allDefaults: Record<string, Record<string, string>> = {
+  es: {
+    info: 'Nota',
+    tip: 'Recomendación',
+    warning: 'Atención',
+    danger: 'Comando destructivo',
+    prod: 'Configuración recomendada para producción',
+    lab: 'Ejemplo didáctico',
+    cost: 'Impacto en costos',
+  },
+  en: {
+    info: 'Note',
+    tip: 'Recommendation',
+    warning: 'Warning',
+    danger: 'Destructive command',
+    prod: 'Recommended production configuration',
+    lab: 'Teaching example',
+    cost: 'Cost impact',
+  },
+  de: {
+    info: 'Hinweis',
+    tip: 'Empfehlung',
+    warning: 'Achtung',
+    danger: 'Destruktiver Befehl',
+    prod: 'Empfohlene Konfiguration für Produktion',
+    lab: 'Lehrbeispiel',
+    cost: 'Auswirkung auf die Kosten',
+  },
 };
+const defaults = allDefaults[lang];
 const icons: Record<string, string> = {
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   tip: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',

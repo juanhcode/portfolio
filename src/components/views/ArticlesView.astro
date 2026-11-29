@@ -1,5 +1,4 @@
 ---
-import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Card from '../ui/Card.astro';
 import Tag from '../ui/Tag.astro';
@@ -7,14 +6,14 @@ import PageHeader from '../ui/PageHeader.astro';
 import Footer from '../layout/Footer.astro';
 import { getLangFromUrl, localizedPath } from '../../i18n/config';
 import { useTranslations } from '../../i18n/ui';
+import { getLocalizedArticles } from '../../lib/articles';
 
 const lang = getLangFromUrl(Astro.url);
 const t = useTranslations(lang);
 const localeMap = { es: 'es-ES', en: 'en-US', de: 'de-DE' } as const;
 
-const articles = (await getCollection('articles'))
-  .filter((article) => !article.data.draft)
-  .sort((a, b) => b.data.publishDate.getTime() - a.data.publishDate.getTime());
+const articles = (await getLocalizedArticles(lang))
+  .sort((a, b) => b.article.data.publishDate.getTime() - a.article.data.publishDate.getTime());
 
 function formatDate(date: Date): string {
   return date.toLocaleDateString(localeMap[lang], { year: 'numeric', month: 'short', day: 'numeric' });
@@ -25,7 +24,7 @@ function formatDate(date: Date): string {
   <PageHeader title={t('articles.title')} subtitle={t('articles.subtitle')} />
 
   <div class="space-y-4 pb-12">
-    {articles.map((article) => (
+    {articles.map(({ article, slug }) => (
       <Card class="group">
         <div class="flex flex-col gap-2">
           <time datetime={article.data.publishDate.toISOString()} class="text-xs text-zinc-500 font-mono">
@@ -38,7 +37,7 @@ function formatDate(date: Date): string {
           </div>
           <div class="mt-3">
             <a
-              href={article.data.externalUrl || localizedPath(`/articles/${article.slug}`, lang)}
+              href={article.data.externalUrl || localizedPath(`/articles/${slug}`, lang)}
               class="inline-flex items-center gap-1 text-sm font-medium text-zinc-400 transition-colors hover:text-white"
               {...(article.data.externalUrl ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
             >
