@@ -133,6 +133,8 @@ export const ui = {
     'articles.back': 'Volver a Artículos',
     'articles.toc': 'Tabla de contenidos',
     'articles.minutes': 'min de lectura',
+    'articles.views': 'lecturas',
+    'articles.view': 'lectura',
     'articles.top': 'Volver arriba',
 
     // Repositories
@@ -277,6 +279,8 @@ export const ui = {
     'articles.back': 'Back to Articles',
     'articles.toc': 'Table of contents',
     'articles.minutes': 'min read',
+    'articles.views': 'views',
+    'articles.view': 'view',
     'articles.top': 'Back to top',
 
     'repos.title': 'Featured Repositories',
@@ -418,6 +422,8 @@ export const ui = {
     'articles.back': 'Zurück zu Artikeln',
     'articles.toc': 'Inhaltsverzeichnis',
     'articles.minutes': 'Min. Lesezeit',
+    'articles.views': 'Aufrufe',
+    'articles.view': 'Aufruf',
     'articles.top': 'Nach oben',
 
     'repos.title': 'Ausgewählte Repositories',

@@ -122,6 +122,10 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
         <span>Juan Manuel Hoyos Contreras</span>
         <time datetime={article.data.publishDate.toISOString()}>{dateLabel}</time>
         <span>{minutes} {t('articles.minutes')}</span>
+        <span id="article-views" class="items-center gap-1.5" style="display:none">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span data-count></span> <span data-label></span>
+        </span>
       </div>
       <div class="mt-6 h-px w-16 bg-base-600"></div>
     </header>
@@ -160,6 +164,34 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
   </a>
 
   <Footer />
+
+  <script is:inline data-slug={slug} data-locale={localeMap[lang]} data-one={t('articles.view')} data-many={t('articles.views')}>
+    // Contador de visitas: /api/views/<slug> (CloudFront → Lambda → DynamoDB).
+    // Cuenta una vez cada 24 h por navegador y artículo; el resto de visitas solo lee.
+    (function (el) {
+      var slug = el.dataset.slug;
+      var box = document.getElementById('article-views');
+      if (!box || !window.fetch) return;
+      var key = 'viewed:' + slug;
+      var last = 0;
+      try { last = Number(localStorage.getItem(key)) || 0; } catch (e) {}
+      var count = Date.now() - last > 864e5;
+      fetch('/api/views/' + slug, count ? {
+        method: 'POST',
+        headers: { 'x-amz-content-sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' },
+      } : {})
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || typeof d.views !== 'number') return;
+          if (count) { try { localStorage.setItem(key, String(Date.now())); } catch (e) {} }
+          if (d.views < 1) return;
+          box.querySelector('[data-count]').textContent = new Intl.NumberFormat(el.dataset.locale).format(d.views);
+          box.querySelector('[data-label]').textContent = d.views === 1 ? el.dataset.one : el.dataset.many;
+          box.style.display = 'inline-flex';
+        })
+        .catch(function () {});
+    })(document.currentScript);
+  </script>
 
   <script is:inline data-labels={JSON.stringify(copyLabels)}>
     (function (labels) {

@@ -41,3 +41,4 @@ infrastructure/.terraform.tfstate.lock.info
 
 # Terraform workspaces (estado local por cuenta)
 infrastructure/terraform.tfstate.d/
+infrastructure/.build/

@@ -268,3 +268,26 @@ registro DNS en el proveedor.
 Si necesitaras volver a servir solo por `*.cloudfront.net`, aplica con
 `-var enable_custom_domain=false`. Eso quita los aliases y vuelve al certificado
 por defecto de CloudFront (el certificado ACM se conservaría hasta un destroy).
+
+---
+
+## Contador de visitas de los artículos (`views.tf`)
+
+```text
+Navegador ──GET/POST /api/views/<slug>──▶ CloudFront ──OAC (SigV4)──▶ Lambda Function URL ──▶ DynamoDB
+```
+
+- **API en el mismo dominio** (`/api/*` es un comportamiento de CloudFront sin caché), así que no hay CORS.
+- **Function URL con `AWS_IAM`**: solo CloudFront puede invocarla (OAC); llamarla directamente devuelve 403.
+- `GET /api/views/<slug>` lee el total; `POST` suma 1. El navegador hace POST como máximo una vez cada
+  24 h por artículo (`localStorage`); las versiones `/en` y `/de` suman al mismo total.
+- No suman los bots (User-Agent) ni los slugs de artículos que no existen publicados en el sitio.
+- No se guardan IPs ni cookies. Tabla DynamoDB bajo demanda con `deletion_protection_enabled`.
+- Código: `lambda/views/index.mjs` (Node.js 22, arm64, sin dependencias: usa el AWS SDK del runtime).
+
+Consultar los totales:
+
+```bash
+aws dynamodb scan --table-name juanhoyos-portfolio-article-views \
+  --query 'Items[].{slug:slug.S,views:views.N}' --output table
+```
