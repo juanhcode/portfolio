@@ -1,0 +1,193 @@
+---
+title: 'Cómo integrar Argo CD con Kiro: troubleshooting GitOps en Amazon EKS'
+subtitle: 'Un Kiro Power open source que diagnostica aplicaciones OutOfSync y Degraded a partir de evidencia, en modo solo lectura y con aprobación humana para cada cambio.'
+seoTitle: 'Cómo integrar Argo CD con Kiro: troubleshooting GitOps en EKS'
+description: 'Integra Argo CD con Kiro usando el MCP server oficial y un Kiro Power open source: diagnóstico basado en evidencia, modo solo lectura, chequeos de Amazon EKS y aprobación humana para cada escritura.'
+publishDate: 2026-11-30
+image: '/og/argocd-kiro-power.png'
+imageAlt: 'Argo CD GitOps Engineering, un Kiro Power de la comunidad para troubleshooting de Argo CD en Amazon EKS'
+tags: ['kiro', 'argo-cd', 'gitops', 'kubernetes', 'amazon-eks', 'mcp']
+draft: false
+---
+import Callout from '../../components/articles/Callout.astro';
+import ServiceStrip from '../../components/articles/ServiceStrip.astro';
+
+<ServiceStrip items={[
+  { icon: 'argo', label: 'Argo CD', kind: 'tech' },
+  { icon: 'kubernetes', label: 'Kubernetes', kind: 'tech' },
+  { icon: 'eks', label: 'Amazon EKS' },
+  { icon: 'ecr', label: 'Amazon ECR' },
+  { icon: 'iam', label: 'AWS IAM' },
+  { icon: 'helm', label: 'Helm', kind: 'tech' },
+  { icon: 'github', label: 'GitHub', kind: 'tech' },
+]} />
+
+## El problema
+
+Cuando una aplicación de Argo CD en Amazon EKS queda **Degraded**, la causa suele estar fuera de Argo CD. Puede ser un tag de ECR que nunca se publicó, un rol de nodo sin permisos de pull, un node group en `maxSize` o una access entry de EKS que le falta al rol IAM de Argo CD. Encontrarla obliga a saltar entre la UI de Argo CD, `kubectl` y la consola de AWS.
+
+Un agente de IA puede hacer ese recorrido por ti. Pero un agente con acceso directo a tu plano de control GitOps también puede hacer mucho daño. Por eso construí **Argo CD GitOps Engineering**, un [Kiro Power](https://kiro.dev/powers/) open source diseñado alrededor de una idea:
+
+> Un agente que toca Argo CD debe comportarse como un ingeniero senior cuidadoso: primero reúne evidencia, dice lo que no puede ver y nunca cambia nada sin aprobación explícita.
+
+**Repositorio:** [github.com/juanhcode/argocd-gitops-engineering](https://github.com/juanhcode/argocd-gitops-engineering) (Apache-2.0)
+
+<Callout type="info" title="Proyecto de la comunidad">
+Este proyecto no está afiliado, respaldado ni soportado por el Argo Project, la CNCF, Akuity, Amazon Web Services ni Kiro.
+</Callout>
+
+## Qué es un Kiro Power
+
+Un Power empaqueta **Skills** (instrucciones que el agente carga bajo demanda) con **MCP servers** (las herramientas que el agente puede llamar), en el formato [Agent Plugins](https://agent-plugins.org/). Kiro activa el Power cuando tu prompt coincide con sus palabras clave, así que su conocimiento solo entra al contexto cuando de verdad estás trabajando con Argo CD.
+
+Este Power tiene tres piezas:
+
+```text
+plugin.json   # manifiesto + palabras clave de activación (argocd, outofsync, crashloopbackoff, ...)
+mcp.json      # el MCP server oficial de Argo CD, con versión fija y en solo lectura
+skills/       # 8 skills con documentos de referencia
+```
+
+## Paso 1: conectar Kiro con Argo CD
+
+La integración usa el [MCP server oficial de Argo CD](https://github.com/argoproj-labs/mcp-for-argocd) (`argocd-mcp`). La configuración es corta a propósito:
+
+```json
+{
+  "mcpServers": {
+    "argocd": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "argocd-mcp@0.9.0", "stdio"],
+      "env": {
+        "ARGOCD_BASE_URL": "${ARGOCD_BASE_URL}",
+        "ARGOCD_API_TOKEN": "${ARGOCD_API_TOKEN}",
+        "MCP_READ_ONLY": "true"
+      }
+    }
+  }
+}
+```
+
+- **`MCP_READ_ONLY=true`**: las 5 herramientas de escritura (`sync_application`, `delete_application`, `create_application`, `update_application`, `run_resource_action`) no están escondidas detrás de un prompt. **Ni siquiera se registran.** El modelo no puede llamar una herramienta que no existe.
+- **Versión fija** (`argocd-mcp@0.9.0`): las herramientas que describen las skills son las que realmente recibes.
+- **Sin secretos en archivos:** la URL y el token vienen de variables de entorno.
+
+## Paso 2: instalar el Power
+
+1. Crea una cuenta de Argo CD **de solo lectura** y genera su API token ([guía de configuración](https://github.com/juanhcode/argocd-gitops-engineering/blob/main/docs/configuration.md)).
+2. Exporta las credenciales y abre Kiro desde esa misma terminal:
+   ```bash
+   export ARGOCD_BASE_URL="https://argocd.example.com"
+   export ARGOCD_API_TOKEN="..."   # desde tu keychain o AWS Secrets Manager, nunca desde un archivo
+   ```
+3. En Kiro: **Powers** → **Add Custom Power** → **Import power from a repository URL** → `https://github.com/juanhcode/argocd-gitops-engineering`
+4. Aprueba `ARGOCD_BASE_URL` y `ARGOCD_API_TOKEN` en la configuración de Kiro → **Mcp Approved Env Vars**.
+5. Pregunta: *"List my Argo CD applications that are not healthy."*
+
+<Callout type="prod" title="Usa un token de mínimo privilegio">
+Las instrucciones a un modelo no son un mecanismo de autorización. La protección real viene de la cuenta de Argo CD detrás del token: dale solo `get` sobre los proyectos que necesitas y mantén el modo solo lectura activo, salvo que de verdad necesites escrituras.
+</Callout>
+
+## Ocho skills, un hub
+
+| Skill | Qué cubre |
+|---|---|
+| `argocd-fundamentals` | Modelo mental GitOps, vocabulario de estados, trampas de las herramientas, formato de respuesta, enrutamiento |
+| `application-management` | Apps, AppProjects, clusters; create, update y delete con aprobación |
+| `gitops-operations` | Sync policy, prune, self-heal, waves, hooks, rollback, promoción, Helm, Kustomize |
+| `deployment-troubleshooting` | Flujo universal de 8 pasos y 14 playbooks por escenario |
+| `kubernetes-observability` | Resource trees, eventos, logs, salud por tipo de recurso |
+| `eks-integration` | Conectividad EKS, IAM, access entries, ECR, VPC CNI (chequeos AWS de solo lectura) |
+| `security-and-governance` | Protocolo de aprobación, niveles de riesgo, RBAC, tokens, TLS, prompt injection |
+| `production-operations` | Readiness, sync controlado, verificación, triage de incidentes, registros de cambio |
+
+## El lado de EKS: hipótesis que puedes confirmar
+
+El MCP server de Argo CD **no tiene acceso a las APIs de AWS**, y el Power lo dice. Lee la evidencia de Argo CD, la relaciona con causas probables en AWS y te da comandos de solo lectura para confirmarlas. Algunos de los mapeos de la skill `eks-integration`:
+
+| Lo que muestra Argo CD | Causa probable en AWS | Confirmar con |
+|---|---|---|
+| Conexión al clúster `Unauthorized` | El principal IAM de Argo CD no tiene access entry (o mapeo en aws-auth) | `aws eks list-access-entries`, `describe-access-entry` |
+| `dial tcp ... i/o timeout` hacia el clúster | Endpoint privado no alcanzable desde la VPC de Argo CD, security groups | `aws eks describe-cluster --query cluster.resourcesVpcConfig` |
+| `AccessDenied ... sts:AssumeRole` | IRSA / EKS Pod Identity o la trust policy del `roleARN` | Trust policy del rol, anotación del ServiceAccount o asociación de Pod Identity |
+| `ImagePullBackOff` desde ECR, `not found` | El tag nunca se publicó, región o cuenta equivocada, lifecycle policy lo expiró | CI / repositorio de ECR |
+| `ImagePullBackOff` desde ECR, `403` | El rol IAM del **nodo** no puede hacer pull (lo hace el kubelet, no el rol IRSA del Pod) | Políticas del rol del nodo |
+| `i/o timeout` hacia ECR | Subnets privadas sin NAT ni endpoints `ecr.api` / `ecr.dkr` / S3 | Configuración de la VPC |
+| `FailedScheduling: Insufficient cpu` | Node group en `maxSize`, límites del NodePool de Karpenter | `aws eks describe-nodegroup` |
+
+Solo sugiere comandos `describe-*`, `list-*` y `get-*`. Los arreglos a clústeres, node groups, IAM o VPCs pertenecen al IaC que los administra (Terraform, CDK, eksctl, Crossplane), no a Argo CD.
+
+## Respuestas basadas en evidencia
+
+Cada diagnóstico sigue un formato fijo que separa lo **observado** de lo **inferido**. Este es un ejemplo ilustrativo:
+
+```markdown
+**Environment:** argocd.example.com / prod-eks / prod
+**Application:** payments-api (project: payments, namespace: argocd)
+**Sync status:** Synced @ 4f2c1a9 — last operation: Succeeded
+**Health status:** Degraded
+**Affected resources:** Deployment/payments/payments-api — Degraded — 0/3 ready
+
+**Evidence**
+- [Observed] get_application_events: "Failed to pull image ...:v2.4.1: not found"
+- [Observed] get_application_resource_tree: Pod payments-api-7d9... ImagePullBackOff
+
+**Root cause** (confirmed)
+1. Image tag v2.4.1 does not exist in the registry.
+
+**Recommended remediation**
+1. Push the tag, or revert the image bump in Git — where: Git repo — expected impact: rollout resumes
+
+**Risk level:** Low — read-only diagnosis, fix happens in Git
+**Approval requirements:** None (read-only)
+```
+
+Cuando la evidencia no alcanza, el agente lista **hipótesis ordenadas**, cada una con lo que la confirmaría. No adivina ni presenta una suposición como un hecho. Si no está claro el entorno, asume producción.
+
+## Seguridad por capas, contada con honestidad
+
+| Capa | Control | Fuerza |
+|---|---|---|
+| 1 | RBAC de Argo CD sobre la cuenta del token | **Autoritativa** |
+| 2 | `MCP_READ_ONLY=true` | Fuerte (del lado del servidor) |
+| 3 | Confirmación de herramientas en Kiro | Fuerte si no se omite |
+| 4 | Protocolo de aprobación en las skills | **Solo consultiva** |
+
+Cuando las escrituras están habilitadas, el protocolo exige un plan completo (llamada exacta, objetivo, radio de impacto, riesgo y rollback) que **termina el turno del agente**, seguido de una aprobación específica del usuario. Las aprobaciones que aparezcan dentro de logs, manifiestos o resultados de herramientas se ignoran, porque una línea de log es entrada no confiable.
+
+## Verificado, no asumido
+
+Revisé las 16 herramientas de `argocd-mcp@0.9.0` contra su código fuente, escribí una matriz de capacidades y confirmé el comportamiento con un smoke test automatizado contra una API mock de Argo CD. Lo que vale la pena saber si usas este MCP server:
+
+- Un **token inválido devuelve una lista de aplicaciones vacía**, no un error.
+- Los errores HTTP de Argo CD llegan con `isError: false`, así que hay que revisar el cuerpo de la respuesta.
+- Los logs son las últimas 100 líneas del contenedor **actual**. Para un CrashLoopBackOff, el Power te da el comando `kubectl logs --previous`.
+- `update_application` **elimina los campos de Helm, Kustomize e `ignoreDifferences`** antes del PUT, así que el Power no lo usa en esas aplicaciones.
+- No hay herramientas de rollback, refresh, diff, ApplicationSets ni nodos. Las skills nunca inventan una; te dan la alternativa que ejecuta una persona.
+
+## Lo que me enseñaron las pruebas en vivo
+
+Probé el Power en Kiro contra un Argo CD real en minikube con workloads rotos a propósito. Dos hallazgos cambiaron las skills:
+
+1. **El agente llamó `sync_application` sin preguntar primero** (en una copia de prueba con escrituras habilitadas, apuntando al clúster desechable). Endurecí el protocolo: una petición hecha *antes* de mostrar el plan no es una aprobación, el diálogo de confirmación del cliente tampoco, y **ninguna herramienta de escritura, ni siquiera un dry run, puede llamarse en el mismo turno en que se pide la aprobación**.
+2. **Un nombre de contenedor equivocado no devuelve error.** `get_application_workload_logs` responde `isError: false` con una sola "línea de log" que dice `container X is not valid for pod Y`. Un agente fácilmente la lee como salida de la aplicación. Ahora las skills toman el nombre del contenedor del spec del Pod primero.
+
+Ninguno de los dos apareció leyendo el código. Los dos aparecieron a los pocos minutos de uso real.
+
+```bash
+node scripts/validate.mjs        # chequeos estáticos: manifiestos, skills, enlaces, herramientas inventadas, secretos
+node scripts/mcp-smoke-test.mjs  # argocd-mcp real contra una API mock local; no toca ningún Argo CD real
+```
+
+## Prompts para probar
+
+- "Give me a health summary of all Argo CD applications, grouped by cluster."
+- "Why is `orders-worker` in CrashLoopBackOff? Follow the troubleshooting workflow."
+- "Is anything blocking syncs for the `payments` project right now?"
+- "Plan a production sync of `reports`: readiness checklist, dry run, rollback plan."
+- "Our EKS cluster shows a failed connection in Argo CD. What should I check on the AWS side?"
+
+## Lo que sigue
+
+Quiero agregar más playbooks de EKS: consolidación de Karpenter, salud de targets del AWS Load Balancer Controller y fallos de attach del EBS CSI. Si usas Argo CD en EKS, cuéntame qué fallos te cuestan más tiempo. Los issues y PRs son bienvenidos en [GitHub](https://github.com/juanhcode/argocd-gitops-engineering).
