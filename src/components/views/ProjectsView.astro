@@ -12,13 +12,23 @@ const lang = getLangFromUrl(Astro.url);
 const t = useTranslations(lang);
 
 const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+
+const categories = ['community', 'ai', 'cloud'] as const;
+const groups = categories
+  .map((category) => ({ category, items: projects.filter((p) => p.data.category === category) }))
+  .filter((g) => g.items.length > 0);
 ---
 
 <BaseLayout title={`${t('projects.title')} | Juan Hoyos`} description={t('projects.meta.description')}>
   <PageHeader title={t('projects.title')} subtitle={t('projects.subtitle')} />
 
-  <div class="grid gap-6 sm:grid-cols-2 pb-12">
-    {projects.map((project) => (
+  <div class="space-y-14 pb-12">
+  {groups.map(({ category, items }) => (
+  <section aria-labelledby={`cat-${category}`}>
+    <h2 id={`cat-${category}`} class="text-lg font-semibold text-white">{t(`projects.category.${category}`)}</h2>
+    <p class="mt-1 text-sm text-zinc-500">{t(`projects.category.${category}.desc`)}</p>
+  <div class="mt-6 grid gap-6 sm:grid-cols-2">
+    {items.map((project) => (
       <Card class="group">
         {project.data.featured && (
           <div class="mb-3 inline-flex items-center gap-1 rounded-md bg-base-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -55,6 +65,9 @@ const projects = (await getCollection('projects')).sort((a, b) => a.data.order -
         </div>
       </Card>
     ))}
+  </div>
+  </section>
+  ))}
   </div>
 
   <Footer />

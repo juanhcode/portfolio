@@ -121,8 +121,14 @@ export const ui = {
     // Projects
     'projects.title': 'Arquitecturas & Proyectos',
     'projects.subtitle': 'Todos los proyectos clave y diseños de arquitectura',
-    'projects.meta.description': 'Arquitecturas cloud y proyectos de software de Juan Hoyos: microservicios, CI/CD, data lakes e infraestructura en AWS.',
+    'projects.meta.description': 'Proyectos de Juan Hoyos en GitHub: GitOps con Argo CD, agentes de IA en AWS, workshops de contenedores, Kubernetes, Terraform y microservicios.',
     'projects.featured': 'Destacado',
+    'projects.category.community': 'Comunidad y educación',
+    'projects.category.community.desc': 'Talleres, plataformas y proyectos para la comunidad AWS y cloud native',
+    'projects.category.ai': 'IA y agentes',
+    'projects.category.ai.desc': 'Agentes, Kiro Powers y desarrollo asistido por IA',
+    'projects.category.cloud': 'Cloud e infraestructura',
+    'projects.category.cloud.desc': 'Laboratorios de redes, Kubernetes y observabilidad',
     'projects.code': 'Código',
     'projects.demo': 'Demo',
 
@@ -269,8 +275,14 @@ export const ui = {
 
     'projects.title': 'Architectures & Projects',
     'projects.subtitle': 'All key projects and architecture designs',
-    'projects.meta.description': 'Cloud architectures and software projects by Juan Hoyos: microservices, CI/CD, data lakes and AWS infrastructure.',
+    'projects.meta.description': 'Projects by Juan Hoyos on GitHub: GitOps with Argo CD, AI agents on AWS, container workshops, Kubernetes, Terraform and microservices.',
     'projects.featured': 'Featured',
+    'projects.category.community': 'Community & education',
+    'projects.category.community.desc': 'Workshops, platforms and projects for the AWS and cloud native community',
+    'projects.category.ai': 'AI & agents',
+    'projects.category.ai.desc': 'Agents, Kiro Powers and AI-assisted development',
+    'projects.category.cloud': 'Cloud & infrastructure',
+    'projects.category.cloud.desc': 'Networking, Kubernetes and observability labs',
     'projects.code': 'Code',
     'projects.demo': 'Demo',
 
@@ -413,8 +425,14 @@ export const ui = {
 
     'projects.title': 'Architekturen & Projekte',
     'projects.subtitle': 'Alle wichtigen Projekte und Architekturentwürfe',
-    'projects.meta.description': 'Cloud-Architekturen und Softwareprojekte von Juan Hoyos: Microservices, CI/CD, Data Lakes und AWS-Infrastruktur.',
+    'projects.meta.description': 'Projekte von Juan Hoyos auf GitHub: GitOps mit Argo CD, KI-Agenten auf AWS, Container-Workshops, Kubernetes, Terraform und Microservices.',
     'projects.featured': 'Hervorgehoben',
+    'projects.category.community': 'Community & Bildung',
+    'projects.category.community.desc': 'Workshops, Plattformen und Projekte für die AWS- und Cloud-Native-Community',
+    'projects.category.ai': 'KI & Agenten',
+    'projects.category.ai.desc': 'Agenten, Kiro Powers und KI-gestützte Entwicklung',
+    'projects.category.cloud': 'Cloud & Infrastruktur',
+    'projects.category.cloud.desc': 'Labs zu Netzwerken, Kubernetes und Observability',
     'projects.code': 'Code',
     'projects.demo': 'Demo',
 

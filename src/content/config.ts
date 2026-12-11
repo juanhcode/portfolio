@@ -33,6 +33,7 @@ const projects = defineCollection({
     repoUrl: z.string().url().optional(),
     featured: z.boolean().default(false),
     order: z.number().default(0),
+    category: z.enum(['community', 'ai', 'cloud']),
   }),
 });
 
