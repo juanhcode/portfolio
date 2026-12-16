@@ -1,30 +1,61 @@
-// CloudFront Function (viewer-request) que adapta las rutas del sitio estático
-// de Astro al almacenamiento en S3.
+// CloudFront Function (viewer-request) del sitio estático de Astro.
 //
-// Astro genera páginas como:
-//   /            -> /index.html
-//   /talks       -> /talks/index.html
-//   /en/         -> /en/index.html
-//   /en/talks    -> /en/talks/index.html
+// 1) Normaliza la URL a su forma canónica con UNA sola redirección 301:
+//      - cualquier host distinto de www.juanhoyos.tech  -> https://www.juanhoyos.tech
+//      - /ruta/index.html                                -> /ruta/
+//      - /ruta (sin barra final ni extensión)            -> /ruta/
+//      - /sitemap.xml                                    -> /sitemap-index.xml
+//    (HTTP -> HTTPS lo hace antes CloudFront con viewer_protocol_policy.)
 //
-// S3 no resuelve automáticamente el "index.html" de un directorio cuando se
-// accede vía OAC, así que reescribimos la URI aquí.
+// 2) Reescribe la ruta canónica al objeto de S3: /ruta/ -> /ruta/index.html
+//    (S3 no resuelve el index.html de un directorio cuando se accede vía OAC).
+var CANONICAL_HOST = 'www.juanhoyos.tech';
+
+function queryString(qs) {
+  var parts = [];
+  for (var key in qs) {
+    var param = qs[key];
+    if (param.multiValue) {
+      for (var i = 0; i < param.multiValue.length; i++) {
+        parts.push(key + '=' + param.multiValue[i].value);
+      }
+    } else {
+      parts.push(param.value === '' ? key : key + '=' + param.value);
+    }
+  }
+  return parts.length ? '?' + parts.join('&') : '';
+}
+
+function redirect(uri, qs) {
+  return {
+    statusCode: 301,
+    statusDescription: 'Moved Permanently',
+    headers: {
+      location: { value: 'https://' + CANONICAL_HOST + uri + queryString(qs) },
+      'cache-control': { value: 'public, max-age=86400' },
+    },
+  };
+}
+
 function handler(event) {
   var request = event.request;
+  var host = request.headers.host ? request.headers.host.value.toLowerCase() : CANONICAL_HOST;
   var uri = request.uri;
+  var canonicalUri = uri;
 
-  // Si la URI termina en "/", servir el index de ese directorio.
-  if (uri.endsWith('/')) {
-    request.uri = uri + 'index.html';
-    return request;
+  if (canonicalUri === '/sitemap.xml') {
+    canonicalUri = '/sitemap-index.xml';
+  } else if (canonicalUri.endsWith('/index.html')) {
+    canonicalUri = canonicalUri.slice(0, -'index.html'.length);
+  } else if (!canonicalUri.endsWith('/')) {
+    var lastSegment = canonicalUri.split('/').pop();
+    if (lastSegment.indexOf('.') === -1) canonicalUri = canonicalUri + '/';
   }
 
-  // Si la URI no tiene extensión de archivo (p. ej. /talks o /en/talks),
-  // tratarla como un directorio y servir su index.html.
-  var lastSegment = uri.split('/').pop();
-  if (lastSegment.indexOf('.') === -1) {
-    request.uri = uri + '/index.html';
+  if (host !== CANONICAL_HOST || canonicalUri !== uri) {
+    return redirect(canonicalUri, request.querystring);
   }
 
+  if (uri.endsWith('/')) request.uri = uri + 'index.html';
   return request;
 }

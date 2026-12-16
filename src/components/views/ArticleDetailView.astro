@@ -32,8 +32,10 @@ const minutes = Math.max(1, Math.round(words / 200));
 // SEO: si el artículo existe en el idioma de la URL, la página es canónica de sí misma;
 // si no (se muestra el original en español), el canonical apunta a la versión en español.
 const contentLang = translated ? lang : 'es';
-const canonicalPath = `${localizedPath(`/articles/${slug}`, contentLang)}/`;
-const hasAllLangs = (['es', 'en', 'de'] as const).every((l) => available.includes(l));
+const canonicalPath = localizedPath(`/articles/${slug}`, contentLang);
+// hreflang solo entre los idiomas en que existe el artículo; una página sin traducir
+// (canonical a la versión en español) no declara alternativas.
+const alternateLangs = translated ? available : false;
 const crumbs = {
   es: ['Inicio', 'Artículos'],
   en: ['Home', 'Articles'],
@@ -68,7 +70,7 @@ const breadcrumbs = {
   '@type': 'BreadcrumbList',
   itemListElement: [
     { '@type': 'ListItem', position: 1, name: crumbs[0], item: `${SITE_URL}${localizedPath('/', contentLang)}` },
-    { '@type': 'ListItem', position: 2, name: crumbs[1], item: `${SITE_URL}${localizedPath('/articles', contentLang)}/` },
+    { '@type': 'ListItem', position: 2, name: crumbs[1], item: `${SITE_URL}${localizedPath('/articles', contentLang)}` },
     { '@type': 'ListItem', position: 3, name: article.data.title, item: `${SITE_URL}${canonicalPath}` },
   ],
 };
@@ -88,7 +90,7 @@ const dateLabel = new Intl.DateTimeFormat(localeMap[lang], {
   image={ogImage}
   imageAlt={article.data.imageAlt ?? article.data.title}
   canonicalPath={canonicalPath}
-  alternates={hasAllLangs}
+  alternates={alternateLangs}
   contentLang={contentLang}
   publishedTime={article.data.publishDate}
   modifiedTime={article.data.updatedDate}

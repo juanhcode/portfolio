@@ -19,11 +19,14 @@ const untranslatedArticle = (page) => {
 
 export default defineConfig({
   site: 'https://www.juanhoyos.tech',
+  // Todas las páginas se sirven y se enlazan con barra final; CloudFront redirige (301)
+  // la variante sin barra a esta.
+  trailingSlash: 'always',
   integrations: [
     tailwind(),
     mdx(),
     sitemap({
-      filter: (page) => !untranslatedArticle(page),
+      filter: (page) => !untranslatedArticle(page) && !page.endsWith('/404/'),
     }),
   ],
   i18n: {

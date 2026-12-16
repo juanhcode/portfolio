@@ -14,11 +14,12 @@ resource "aws_cloudfront_origin_access_control" "site" {
   signing_protocol                  = "sigv4"
 }
 
-# Función viewer-request: reescribe rutas de directorio a index.html (Astro).
+# Función viewer-request: redirige (301) a la URL canónica y reescribe rutas de
+# directorio a index.html (Astro).
 resource "aws_cloudfront_function" "rewrite_uri" {
   name    = "${var.project_name}-rewrite-uri"
   runtime = "cloudfront-js-2.0"
-  comment = "Reescribe rutas de directorio a index.html para el sitio estático de Astro"
+  comment = "301 a la URL canonica (www, barra final) y reescritura a index.html"
   publish = true
   code    = file("${path.module}/functions/rewrite-uri.js")
 }
@@ -98,19 +99,19 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
-  # Respuestas de error personalizadas: si una ruta no existe, servir index.html
-  # (permite manejar rutas del lado del cliente y muestra el sitio en vez de XML de S3).
+  # Respuestas de error: si una ruta no existe, servir la página 404 de Astro con
+  # código 404 real. S3 vía OAC responde 403 (no 404) a objetos inexistentes.
   custom_error_response {
     error_code            = 403
     response_code         = 404
-    response_page_path    = "/index.html"
+    response_page_path    = "/404.html"
     error_caching_min_ttl = 10
   }
 
   custom_error_response {
     error_code            = 404
     response_code         = 404
-    response_page_path    = "/index.html"
+    response_page_path    = "/404.html"
     error_caching_min_ttl = 10
   }
 

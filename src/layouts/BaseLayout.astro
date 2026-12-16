@@ -3,7 +3,7 @@ import Sidebar from '../components/layout/Sidebar.astro';
 import MobileNav from '../components/layout/MobileNav.astro';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher.astro';
 import ThemeToggle from '../components/layout/ThemeToggle.astro';
-import { getLangFromUrl, switchLangPath, langCodes, defaultLang } from '../i18n/config';
+import { getLangFromUrl, switchLangPath, langCodes, defaultLang, withTrailingSlash, type Lang } from '../i18n/config';
 import { useTranslations } from '../i18n/ui';
 import { person } from '../lib/seo';
 import '../styles/global.css';
@@ -17,8 +17,8 @@ interface Props {
   type?: 'website' | 'article';
   /** Ruta canónica alternativa (p. ej. la versión en español de un artículo sin traducir). */
   canonicalPath?: string;
-  /** Emitir enlaces hreflang hacia las versiones en otros idiomas. */
-  alternates?: boolean;
+  /** Emitir enlaces hreflang: true = todos los idiomas, una lista = solo esos, false = ninguno. */
+  alternates?: boolean | readonly Lang[];
   /** Idioma real del contenido, si difiere del idioma de la URL. */
   contentLang?: string;
   noindex?: boolean;
@@ -49,17 +49,20 @@ const {
 } = Astro.props;
 
 // URLs absolutas con barra final (así las sirve CloudFront y así van en el sitemap).
-const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
 const site = Astro.site ?? new URL('https://www.juanhoyos.tech');
-const canonical = new URL(withSlash(canonicalPath ?? Astro.url.pathname), site).href;
+const canonical = new URL(withTrailingSlash(canonicalPath ?? Astro.url.pathname), site).href;
 const imageUrl = new URL(image, site).href;
 const ogLocale = { es: 'es_CO', en: 'en_US', de: 'de_DE' } as const;
 const htmlLang = contentLang ?? lang;
 
-const hreflangs = alternates
-  ? langCodes.map((l) => ({ lang: l, href: new URL(withSlash(switchLangPath(Astro.url, l)), site).href }))
-  : [];
-const xDefault = alternates ? new URL(withSlash(switchLangPath(Astro.url, defaultLang)), site).href : null;
+const altLangs: readonly Lang[] = alternates === true ? langCodes : alternates === false ? [] : alternates;
+// Con un solo idioma no hay alternativas que declarar.
+const hreflangs =
+  altLangs.length > 1
+    ? altLangs.map((l) => ({ lang: l, href: new URL(switchLangPath(Astro.url, l), site).href }))
+    : [];
+const xDefaultLang = altLangs.includes(defaultLang) ? defaultLang : altLangs[0];
+const xDefault = hreflangs.length ? new URL(switchLangPath(Astro.url, xDefaultLang), site).href : null;
 
 const structuredData = [
   {
@@ -83,7 +86,7 @@ const structuredData = [
     <meta name="generator" content={Astro.generator} />
     <meta name="author" content="Juan Manuel Hoyos Contreras" />
     {noindex && <meta name="robots" content="noindex, follow" />}
-    <link rel="canonical" href={canonical} />
+    {!noindex && <link rel="canonical" href={canonical} />}
     {hreflangs.map((h) => <link rel="alternate" hreflang={h.lang} href={h.href} />)}
     {xDefault && <link rel="alternate" hreflang="x-default" href={xDefault} />}
     <link rel="sitemap" href="/sitemap-index.xml" />

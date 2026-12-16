@@ -17,15 +17,23 @@ export function getLangFromUrl(url: URL): Lang {
   return defaultLang;
 }
 
+/** Añade la barra final a una ruta de página (no a archivos con extensión). */
+export function withTrailingSlash(path: string): string {
+  if (path.endsWith('/')) return path;
+  const last = path.split('/').pop() ?? '';
+  return last.includes('.') ? path : `${path}/`;
+}
+
 /**
- * Devuelve una ruta con el prefijo de idioma correcto.
+ * Devuelve una ruta con el prefijo de idioma correcto, siempre con barra final
+ * (la forma canónica en que CloudFront sirve las páginas).
  * El idioma por defecto (es) no lleva prefijo.
  */
 export function localizedPath(path: string, lang: Lang): string {
   const clean = path.startsWith('/') ? path : `/${path}`;
-  if (lang === defaultLang) return clean === '/' ? '/' : clean;
-  if (clean === '/') return `/${lang}`;
-  return `/${lang}${clean}`;
+  if (lang === defaultLang) return withTrailingSlash(clean);
+  if (clean === '/') return `/${lang}/`;
+  return withTrailingSlash(`/${lang}${clean}`);
 }
 
 /**
