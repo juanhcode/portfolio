@@ -60,11 +60,14 @@ resource "aws_route53_record" "acm_validation" {
   allow_overwrite = true
 }
 
-# Otros proyectos (runbook.juanhoyos.tech y aprende.juanhoyos.tech).
+# Otros proyectos: stowlab.juanhoyos.tech (sitio de cursos) y sus dominios
+# anteriores runbook y aprende, que redirigen (301) a stowlab.
 resource "aws_route53_record" "other_projects" {
   for_each = {
+    "stowlab"                                   = local.other_projects_cf
     "runbook"                                   = local.other_projects_cf
     "aprende"                                   = local.other_projects_cf
+    "_35107688ec2cd5526dcb2b3f422bdb65.stowlab" = "_3d6b5ce76441fa468e1a2ca042205de7.wzccmgtwzk.acm-validations.aws"
     "_020f041b220148911ed4ddbfd91ba42e.runbook" = "_f26fcf026a5f5af7f40b4e2430175f1d.wzccmgtwzk.acm-validations.aws"
     "_8b444b7247237c8bfb0b67c4487e1cc0.aprende" = "_b49e5ee7ed9c0989a616b9bb4c50adca.wzccmgtwzk.acm-validations.aws"
   }
